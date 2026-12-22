@@ -223,6 +223,8 @@ class App:
         self._link_items: set = set()
         self._checks: dict = {}
         self._cursor = ""
+        self._mon_sig = None
+        self._tick_n = 0
         try:
             self._glass = max(GLASS_MIN, min(GLASS_MAX, float(srv.load_prefs().get("glass_alpha", GLASS_DEFAULT))))
         except Exception:
@@ -1221,7 +1223,14 @@ class App:
             mons = list_monitors()
         except Exception:
             mons = []
+        sig = [(m.get("left"), m.get("top"), m.get("width"), m.get("height"),
+                bool(m.get("is_primary")), bool(m.get("virtual"))) for m in mons]
         self._monitors = mons
+        if sig == getattr(self, "_mon_sig", None):
+            # 显示器拓扑未变：不重置下拉选项（避免打断当前选择），只刷新提示
+            self._update_display_hint()
+            return
+        self._mon_sig = sig
         vals = []
         for i, m in enumerate(mons):
             if i == 0:
@@ -1522,6 +1531,13 @@ class App:
             # 控制台 / 其他入口换了背景图后，桌面窗口自动同步
             if srv.bg_info()["version"] != self._bg_version:
                 self._load_bg()
+        except Exception:
+            pass
+        try:
+            # 每 ~4 秒检查一次显示拓扑：后台自动装完虚拟显示器驱动 / 系统切换扩展后自动刷新
+            self._tick_n = getattr(self, "_tick_n", 0) + 1
+            if self._tick_n % 6 == 0 and not self._ext_busy:
+                self._fill_monitors()
         except Exception:
             pass
         if self.root.winfo_exists():

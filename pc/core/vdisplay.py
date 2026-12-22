@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -22,6 +23,7 @@ VDD_INSTALL_DIR = Path(r"C:\VirtualDisplayDriver")
 VDD_HWID = r"Root\MttVDD"
 DRIVER_FILES = ("MttVDD.inf", "MttVDD.dll", "MttVDD.cat", "vdd_settings.xml")
 MODE_NAMES = {"extend": "扩展", "clone": "复制", "internal": "仅电脑屏幕", "external": "仅第二屏幕"}
+_INSTALL_LOCK = threading.RLock()
 
 
 def driver_source_dir() -> Path:
@@ -42,6 +44,43 @@ def is_admin() -> bool:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
         return False
+
+
+def _shell_execute_runas(exe: str, params: str, cwd: str) -> int:
+    """调用 ShellExecuteW(..., "runas", ...) 请求 UAC 提权，返回 ShellExecute 返回码（>32 成功）。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        fn = ctypes.WinDLL("shell32", use_last_error=True).ShellExecuteW
+        fn.restype = ctypes.c_void_p
+        fn.argtypes = [wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.LPCWSTR,
+                       wintypes.LPCWSTR, ctypes.c_int]
+        r = fn(None, "runas", exe, params, cwd, 1)  # SW_SHOWNORMAL
+        return int(r or 0)
+    except Exception:
+        return 0
+
+
+def request_elevation(args: list[str], entry: str | None = None) -> tuple[bool, int]:
+    """请求 UAC 管理员权限并重新启动当前程序。
+
+    - 打包后（exe）：直接以 sys.executable 重新启动，参数原样透传
+    - 源码运行：以当前 Python 解释器重新执行 entry（默认 pc/app.py）
+    返回 (是否已拉起提权后的新进程, ShellExecute 返回码)；返回码 <= 32 表示失败
+    （常见 5 = 用户取消 / 拒绝）。新进程应已拿到管理员令牌，旧进程应尽快退出。
+    """
+    if sys.platform != "win32":
+        return False, 0
+    exe = sys.executable
+    if getattr(sys, "frozen", False):
+        cmd_args = list(args)
+    else:
+        script = entry or str(Path(__file__).resolve().parent.parent / "app.py")
+        cmd_args = [script] + list(args)
+    params = subprocess.list2cmdline(cmd_args)
+    code = _shell_execute_runas(exe, params, os.getcwd())
+    return code > 32, code
 
 
 # ------------------------------------------------------------------ 适配器枚举
@@ -210,24 +249,47 @@ def install_vdd() -> tuple[bool, str]:
     """安装并启用 VDD 虚拟显示器（需管理员）。返回 (ok, message)。"""
     if sys.platform != "win32":
         return False, "仅 Windows 支持"
-    if vdd_present():
-        return True, "虚拟显示器驱动已安装"
-    if not is_admin():
-        return False, "需要以管理员身份运行本程序才能安装虚拟显示器驱动"
-    ok, msg = _copy_driver()
-    if not ok:
-        return False, msg
-    inf = str(VDD_INSTALL_DIR / "MttVDD.inf")
-    err = _setupapi_root_install(inf, VDD_HWID)
-    if err:
-        return False, err
-    # 等适配器出现
-    deadline = time.time() + 6.0
-    while time.time() < deadline:
+    with _INSTALL_LOCK:
         if vdd_present():
-            return True, "虚拟显示器驱动安装成功"
-        time.sleep(0.4)
-    return (True, "驱动已提交安装") if vdd_present() else (False, "驱动安装后未检测到虚拟显示器适配器")
+            return True, "虚拟显示器驱动已安装"
+        if not is_admin():
+            return False, "需要以管理员身份运行本程序才能安装虚拟显示器驱动（请退出后右键「以管理员身份运行」）"
+        ok, msg = _copy_driver()
+        if not ok:
+            return False, msg
+        inf = str(VDD_INSTALL_DIR / "MttVDD.inf")
+        err = _setupapi_root_install(inf, VDD_HWID)
+        if err:
+            return False, err
+        # 等适配器出现（低配机器首次加载可能较慢，放宽到 12 秒）
+        deadline = time.time() + 12.0
+        while time.time() < deadline:
+            if vdd_present():
+                return True, "虚拟显示器驱动安装成功"
+            time.sleep(0.4)
+        return (True, "驱动已提交安装") if vdd_present() else (False, "驱动安装后未检测到虚拟显示器适配器")
+
+
+def driver_status() -> dict:
+    """当前权限 / 驱动状态（启动日志与诊断用）。"""
+    if sys.platform != "win32":
+        return {"supported": False, "admin": False, "present": False, "active": None}
+    return {"supported": True, "admin": is_admin(), "present": vdd_present(), "active": vdd_active_device()}
+
+
+def ensure_driver() -> dict:
+    """确保虚拟显示器驱动可用：已安装直接返回；未安装则自动释放并安装内置驱动（需要管理员）。"""
+    res = {"ok": False, "already": False, "installed": False, "message": ""}
+    if sys.platform != "win32":
+        res["message"] = "仅 Windows 支持虚拟显示器驱动"
+        return res
+    with _INSTALL_LOCK:
+        if vdd_present():
+            res.update(ok=True, already=True, message="虚拟显示器驱动已就绪")
+            return res
+        ok, msg = install_vdd()
+        res.update(ok=bool(ok), installed=bool(ok), message=msg)
+        return res
 
 
 def _setupapi_root_install(inf_path: str, hwid: str) -> str | None:
@@ -325,18 +387,22 @@ def set_display_mode(mode: str, prefer_hz: int = 120) -> dict:
         idx = extended_index(mons)
         if idx is None:
             # 先直接尝试扩展（外接屏已插好只是处于复制/仅电脑模式的情况）
-            switch_mode("extend")
-            idx = _wait_extended(2.0)
+            if not switch_mode("extend"):
+                res["message"] = "无法调用系统显示切换（DisplaySwitch.exe 缺失或被组策略禁用）"
+                return res
+            idx = _wait_extended(3.0)
         if idx is None:
             if not vdd_present():
-                ok, msg = install_vdd()
-                res["installed"] = ok
-                res["installMessage"] = msg
-                if not ok:
-                    res["message"] = msg
+                ens = ensure_driver()
+                res["installed"] = bool(ens.get("installed"))
+                res["installMessage"] = ens.get("message", "")
+                if not ens.get("ok"):
+                    res["message"] = ens.get("message") or "虚拟显示器驱动安装失败"
                     return res
-            switch_mode("extend")
-            idx = _wait_extended(6.0)
+            if not switch_mode("extend"):
+                res["message"] = "无法调用系统显示切换（DisplaySwitch.exe 缺失或被组策略禁用）"
+                return res
+            idx = _wait_extended(12.0)
         if idx is None:
             res["message"] = "未能启用扩展屏：系统没有出现第二块显示器（虚拟显示器驱动可能被禁用，请在设备管理器检查“显示适配器”）"
             return res

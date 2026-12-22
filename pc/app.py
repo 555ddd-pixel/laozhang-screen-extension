@@ -11,11 +11,12 @@ import argparse
 import os
 import secrets
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.5.2"
+VERSION = "1.5.3"
 
 # 源码运行时以 pc/ 为根；PyInstaller 打包后资源/数据在 sys._MEIPASS
 _PC_DIR = Path(__file__).resolve().parent
@@ -90,6 +91,31 @@ def _fatal(title_msg: str, log_path: Path | None = None):
             pass
 
 
+def auto_prepare_driver(log=None) -> dict:
+    """启动时后台准备虚拟显示器驱动：已装直接跳过；未装且已提权则自动释放并安装内置驱动。"""
+    from core import vdisplay
+
+    log = log or (lambda s: print(s, flush=True))
+    try:
+        if vdisplay.vdd_present():
+            log("[屏幕拓展] 虚拟显示器驱动已就绪（无需安装）")
+            return {"ok": True, "already": True, "installed": False, "message": "虚拟显示器驱动已就绪"}
+        if not vdisplay.is_admin():
+            msg = "未检测到虚拟显示器驱动，且当前不是管理员，无法自动安装（请右键以管理员身份运行）"
+            log("[屏幕拓展] " + msg)
+            return {"ok": False, "already": False, "installed": False, "message": msg}
+        log("[屏幕拓展] 未检测到虚拟显示器驱动，正在自动安装内置驱动…")
+        res = vdisplay.ensure_driver()
+        if res.get("ok"):
+            log("[屏幕拓展] 虚拟显示器驱动自动安装完成：" + str(res.get("message") or ""))
+        else:
+            log("[屏幕拓展] 虚拟显示器驱动自动安装失败：" + str(res.get("message") or "未知错误"))
+        return res
+    except Exception as e:  # noqa: BLE001
+        log(f"[屏幕拓展] 虚拟显示器驱动自动安装异常：{e}")
+        return {"ok": False, "already": False, "installed": False, "message": str(e)}
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     ap = argparse.ArgumentParser(description="老张的屏幕拓展工具 · 电脑端桌面程序")
@@ -101,6 +127,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--monitor", type=int, default=None, help="采集的显示器索引（默认：记住上次选择，否则主屏）")
     ap.add_argument("--no-usb", action="store_true", help="启动时不自动尝试 adb reverse")
     ap.add_argument("--no-discovery", action="store_true", help="关闭同一局域网自动发现")
+    ap.add_argument("--elevated", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--no-elevate", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--version", action="store_true", help="显示版本号后退出")
     args, _unknown = ap.parse_known_args(argv)
     if args.version:
@@ -109,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
 
     log_path = _setup_logging()
     try:
-        from core import adb_bridge, netutil
+        from core import adb_bridge, netutil, vdisplay
         from core.capture import CaptureParams
         from server import ScreenServer, resolve_pref_monitor
         import gui
@@ -117,6 +145,21 @@ def main(argv: list[str] | None = None) -> int:
         traceback.print_exc()
         _fatal(f"程序组件加载失败：{e}", log_path)
         return 1
+
+    # 启动时自动获取 UAC 管理员权限：非管理员且未尝试过 → 弹 UAC 并以管理员令牌重启自己
+    if sys.platform == "win32":
+        can_try = not (args.elevated or args.no_elevate or os.environ.get("SS_NO_ELEVATE"))
+        if can_try and not vdisplay.is_admin():
+            ok, code = vdisplay.request_elevation(argv + ["--elevated"], entry=str(Path(__file__).resolve()))
+            if ok:
+                print("[屏幕拓展] 未以管理员身份运行，已请求 UAC 管理员权限并切换到提权后的新进程", flush=True)
+                return 0
+            print(f"[屏幕拓展] UAC 提权未完成（返回码 {code}，可能被取消），将以普通权限继续运行；"
+                  "扩展屏功能不可用", flush=True)
+        if vdisplay.is_admin():
+            print("[屏幕拓展] 权限：管理员（可自动安装虚拟显示器驱动、开启扩展屏）", flush=True)
+        else:
+            print("[屏幕拓展] 权限：普通（无法自动安装虚拟显示器驱动 / 开启扩展屏；请右键以管理员身份运行）", flush=True)
 
     token = (args.token or "").strip().upper() or "".join(
         secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(6))
@@ -137,6 +180,9 @@ def main(argv: list[str] | None = None) -> int:
         traceback.print_exc()
         _fatal(f"启动失败：{e}", log_path)
         return 1
+
+    # 启动后后台自动准备虚拟显示器驱动（已装则秒过；未装则自动释放内置驱动并安装）
+    threading.Thread(target=auto_prepare_driver, name="auto-driver", daemon=True).start()
 
     print(f"[屏幕拓展] 老张的屏幕拓展工具 v{VERSION} 端口={port} 口令={token} 地址={server.state.wifi_url()}", flush=True)
     if log_path:

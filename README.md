@@ -18,6 +18,8 @@
 
 <p><img src="docs/screenshots/mobile.png" width="720" alt="手机端页面（背景图 + 半透明毛玻璃）"></p>
 
+> 1.5.3 新增：**打开软件自动请求 UAC 管理员权限 + 启动后台自动安装内置虚拟显示器驱动**（解决部分电脑无法当成扩展屏：普通权限装不上驱动、等一会儿才出现扩展屏、切换无反馈等），桌面窗口与网页控制台自动识别新出现的扩展屏。
+>
 > 1.4.0 新增：**可换背景图（默认内置背景，可从相册/文件换图，支持 GIF 动图）** + **内容透明化**（整窗不透明，卡片为半透明玻璃层，完整露出背景图）。
 >
 > 1.5.2 新增：**软件内置「使用说明」分步引导**（控制台侧边栏 / 桌面窗口侧边栏 / 手机页「说明」按钮 / Android 与 iOS 连接面板「使用说明」），跟着步骤一步步完成扫码连接与异地远程访问。
@@ -53,9 +55,9 @@ laozhang-screen-extension/
 ├─ start_pc.sh               macOS / Linux 启动脚本
 ├─ dist/                     编译成品
 │  ├─ 老张的屏幕拓展工具.exe
-│  │                                   电脑端桌面程序（单文件 v1.5.2，内嵌 adb + 虚拟显示器驱动）
-│  ├─ 老张的屏幕拓展工具-1.5.2-release.apk  Android App（Release 签名，最新）
-│  └─ 老张的屏幕拓展工具-1.5.2-debug.apk    Android App（Debug）
+│  │                                   电脑端桌面程序（单文件 v1.5.3，内嵌 adb + 虚拟显示器驱动）
+│  ├─ 老张的屏幕拓展工具-1.5.3-release.apk  Android App（Release 签名，最新）
+│  └─ 老张的屏幕拓展工具-1.5.3-debug.apk    Android App（Debug）
 ├─ pc/                       电脑端（Python）
 │  ├─ app.py                 桌面程序入口（GUI + 服务一体，打包入口）
 │  ├─ server.py              HTTP + WebSocket 服务、协议、输入事件分发
@@ -133,10 +135,10 @@ python server.py --open-panel
 
 **已编译好的安装包（本机实测构建）：**
 
-- `dist/老张的屏幕拓展工具-1.5.2-release.apk`（Release 签名版，推荐）
-- `dist/老张的屏幕拓展工具-1.5.2-debug.apk`（Debug 版，带调试信息）
+- `dist/老张的屏幕拓展工具-1.5.3-release.apk`（Release 签名版，推荐）
+- `dist/老张的屏幕拓展工具-1.5.3-debug.apk`（Debug 版，带调试信息）
 
-安装：`adb install -r dist/老张的屏幕拓展工具-1.5.2-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
+安装：`adb install -r dist/老张的屏幕拓展工具-1.5.3-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
 
 自己重新编译（本机已验证通过）：
 
@@ -235,7 +237,7 @@ USB 有线（Android）说明：电脑端调用 `adb reverse tcp:9471 tcp:9471`�
     - `{"t":"text","text":"上屏文字"}`、`{"t":"mod","name":"ctrl","down":true}`、`{"t":"hot","k":"c","mods":["ctrl"]}`、`{"t":"release"}`
     - `{"t":"hello","maxFps":120,"device":"OPPO Pad","screenW":..,"screenH":..}` → 上报设备刷新率上限，服务器回 `{"t":"hello","ok":true,"fps":<目标>,"displayHz":165}`
     - `{"t":"ping","ts":毫秒}` → 服务器回 `pong` 用来算往返延迟
-- 自动发现：UDP 9472 广播 `{"app":"second-screen","t":"discover"}` → 电脑应答 `{"t":"announce","port":9471,"ips":[..],"pair":true,"token":"..","name":"..","ver":"1.5.2"}`；同时以 mDNS 服务类型 `_secondscreen._tcp.local.` 发布（TXT: port/ver/pair/token）
+- 自动发现：UDP 9472 广播 `{"app":"second-screen","t":"discover"}` → 电脑应答 `{"t":"announce","port":9471,"ips":[..],"pair":true,"token":"..","name":"..","ver":"1.5.3"}`；同时以 mDNS 服务类型 `_secondscreen._tcp.local.` 发布（TXT: port/ver/pair/token）
 
 ## 七、测试与验证
 
@@ -301,7 +303,7 @@ SendInput 鼠标移动实测误差 ≤1px。
 
 1.1.0 只能镜像是因为 Windows 的“扩展桌面”必须有第二块显示器。1.2.0 内置开源虚拟显示器驱动 **Virtual Display Driver（VDD by MTT，`pc/drivers/vdd/`）**，点一次按钮即可把平板变成真正的扩展屏：
 
-- **一键开启**：桌面窗口点「一键开启扩展屏」（单屏时显示）/「切为扩展模式」，或控制台点同名按钮。流程：检测虚拟显示器 → 没有则自动安装驱动（SetupAPI 安装到 `C://VirtualDisplayDriver`，需管理员）→ `DisplaySwitch /extend` → 等第二桌面出现 → **自动把采集源切到扩展屏** → 把虚拟屏刷新率提到 120Hz（支持 1920×1080 / 2560×1440 / 3840×2160 各档）→ 触控注入坐标同步切到扩展屏区域。
+- **一键开启**：1.5.3 起打开软件时会自动请求 UAC 管理员权限并在后台安装好内置虚拟显示器驱动（无需等点击）；桌面窗口点「一键开启扩展屏」（单屏时显示）/「切为扩展模式」，或控制台点同名按钮。流程：检测虚拟显示器 → 没有则自动安装驱动（SetupAPI 安装到 `C://VirtualDisplayDriver`，需管理员）→ `DisplaySwitch /extend` → 等第二桌面出现 → **自动把采集源切到扩展屏** → 把虚拟屏刷新率提到 120Hz（支持 1920×1080 / 2560×1440 / 3840×2160 各档）→ 触控注入坐标同步切到扩展屏区域。
 - **效果**：平板连上后看到的是从主屏向右延伸出的独立第二桌面（本机布局 1920×1080 主屏 + 1920×1080 虚拟扩展屏 = 3840×1080），不再是复制主屏；把窗口拖到平板那块屏，或用 `Win+Shift+←/→` 把窗口移过去；`Win+P` 可随时切回复制/扩展。
 - **记住选择**：`%LOCALAPPDATA%\SecondScreen\prefs.json` 保存上次选的显示器 `unique_id`，重启后自动沿用扩展屏；无偏好时如果系统已经是扩展状态，默认采集扩展屏。
 - **自动帧率**：读的是**被采集那块屏**的刷新率（主屏 165Hz / 虚拟扩展屏 120Hz），与设备 `hello.maxFps` 取小；虚拟屏 120Hz 时 120Hz 平板跑 120fps、60Hz 平板自动降到 60fps。
@@ -389,7 +391,7 @@ SendInput 鼠标移动实测误差 ≤1px。
 - 桌面窗口截图 + 真实鼠标点击：内容透明弹窗、远程访问弹窗、更换背景图文件对话框均可由侧边栏打开并正常关闭；
 - 回归：`tests/smoke_test.py` **13/13**、`tests/extended_test.py` **20/20**、`tests/wan_test.py` **22/22**、`tests/exe_110_test.py`（1.5.2 exe）**34/34** 全部通过；
 - Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 已重签（v2+v3 校验通过），`versionName='1.5.2' versionCode='6'`；iOS 工程版本同步为 1.5.2（build 6，Windows 未编译）；
-- 交付成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.2-release.apk`、`dist/老张的屏幕拓展工具-1.5.2-debug.apk`。
+- 交付成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.3-release.apk`、`dist/老张的屏幕拓展工具-1.5.3-debug.apk`。
 
 
 ## 十六、1.5.2：软件内置「使用说明」，跟着步骤一步步操作
@@ -407,4 +409,24 @@ SendInput 鼠标移动实测误差 ≤1px。
 - 桌面窗口：`使用说明` 弹窗渲染、滚动、底部 4 个按钮完整显示；侧边栏 5 项（更换背景图 / 恢复默认背景 / 内容透明 / 远程访问 / 使用说明）布局正常。
 - 回归：`smoke_test` **13/13**、`extended_test` **20/20**、`wan_test` **22/22**、`exe_110_test`（1.5.2 exe）**34/34** 全部通过。
 - Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 重签通过（v2+v3，`versionName='1.5.2' versionCode='7'`）；iOS 工程版本同步为 1.5.2（build 7，Windows 未编译）。
-- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.2-release.apk`、`dist/老张的屏幕拓展工具-1.5.2-debug.apk`。
+- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.3-release.apk`、`dist/老张的屏幕拓展工具-1.5.3-debug.apk`。
+
+
+## 十七、1.5.3：启动自动提权（UAC）+ 自动安装虚拟显示器驱动
+
+### 1. 解决的问题
+部分电脑测试时无法把平板当成扩展屏，根因是：程序默认 `asInvoker`（普通权限）启动，UAC 下双击拿不到管理员令牌 → 内置虚拟显示器驱动装不上；以及点击后才装驱动、首次加载慢时 6 秒等待超时、`DisplaySwitch` 失败无提示。
+
+### 2. 改动
+- **启动自动获取 UAC 权限**：`pc/app.py` 启动时若检测到非管理员，调用 `vdisplay.request_elevation()`（`ShellExecuteW("runas", ...)`）弹出 UAC 并以管理员令牌重新启动自身（保留全部命令行参数、自动附加 `--elevated` 防循环；源码运行则重跑 `app.py`）。用户在 UAC 点「否」时返回码 5，程序继续以普通权限运行并在日志写明原因，不崩溃。`--no-elevate` / 环境变量 `SS_NO_ELEVATE=1` 供自动化测试跳过提权。
+- **启动后台自动准备驱动**：`auto_prepare_driver()` 在线程中检查虚拟显示器驱动；已装直接复用并写日志「虚拟显示器驱动已就绪（无需安装）」；未装且已有管理员权限则自动调用 `vdisplay.ensure_driver()`（释放内置 `pc/drivers/vdd` 到 `C://VirtualDisplayDriver` 并用 SetupAPI 安装，无需联网下载），日志记录成功/失败具体原因；非管理员则明确提示。安装过程加 `RLock` 防止与手动点击并发重复安装。
+- **更稳的扩展屏切换**：`install_vdd()` 等待适配器出现由 6s 放宽到 12s；`set_display_mode("extend")` 的扩展等待由 6s 放宽到 12s，并检查 `switch_mode()`，`DisplaySwitch.exe` 缺失/被组策略禁用时直接给出明确错误；`--elevated` 新进程直接进入主流程。
+- **界面自动感知新扩展屏**：桌面窗口每 ~4 秒对比显示器拓扑（位置/分辨率/主屏/虚拟标记），后台装完驱动或系统切换扩展后自动刷新下拉与提示，不重置当前选择；网页控制台原本 700ms 轮询 `/status` 自动生效。
+- 权限与驱动状态写入 `%LOCALAPPDATA%\SecondScreen\app.log`（如「权限：管理员」「虚拟显示器驱动已就绪」）。
+
+### 3. 1.5.3 实测
+- 新增 `tests/auto_driver_test.py` **15/15** 通过：驱动状态/幂等复用、未装自动安装成功/失败、UAC 取消（返回码 5）与成功（>32）、源码/打包模式命令拼装、启动后台流程 4 种分支、`DisplaySwitch` 失败报错；
+- 回归：`smoke_test` **13/13**、`extended_test` **20/20**、`wan_test` **22/22**、`exe_110_test`（1.5.3 exe，含启动日志「权限：管理员」「虚拟显示器驱动」检查）**36/36** 全部通过；
+- Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 重签通过（v2+v3，`versionName='1.5.3' versionCode='8'`）；iOS 工程版本同步为 1.5.3（build 8，Windows 未编译）；
+- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.3-release.apk`、`dist/老张的屏幕拓展工具-1.5.3-debug.apk`。
+- 说明：真实 UAC 同意弹窗与干净机器首次驱动安装需在非管理员桌面环境验证（本机已是管理员且驱动已安装，自动安装分支由单元测试模拟覆盖）。

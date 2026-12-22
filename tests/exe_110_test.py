@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""针对打包后的 dist/老张的屏幕拓展工具.exe (v1.5.2) 的端到端验收：
+"""针对打包后的 dist/老张的屏幕拓展工具.exe (v1.5.3) 的端到端验收：
 自动帧率 / hello 上限联动 / UDP 发现 / mDNS 发布 / 扩展模式接口 / 固定帧率回退。
 运行: python tests/exe_110_test.py
 """
@@ -105,7 +105,7 @@ async def run_checks():
     async with aiohttp.ClientSession() as sess:
         async with sess.get(base + "/status") as r:
             st = await r.json()
-        check("exe /status 可访问且版本 1.5.2", st.get("version") == "1.5.2", f"version={st.get('version')} port={st.get('port')}")
+        check("exe /status 可访问且版本 1.5.3", st.get("version") == "1.5.3", f"version={st.get('version')} port={st.get('port')}")
         check("自动帧率默认开启 (fps=0)", st.get("stats", {}).get("auto_fps") is True,
               f"target={st.get('stats', {}).get('target_fps')} hz={st.get('displayHz')}")
         check("已上报屏幕刷新率", int(st.get("displayHz") or 0) >= 30, f"displayHz={st.get('displayHz')}")
@@ -113,7 +113,7 @@ async def run_checks():
 
         # UDP
         ann = udp_discover()
-        check("UDP 9472 discover → announce", bool(ann) and ann.get("port") == PORT and ann.get("ver") == "1.5.2",
+        check("UDP 9472 discover → announce", bool(ann) and ann.get("port") == PORT and ann.get("ver") == "1.5.3",
               json.dumps(ann, ensure_ascii=False) if ann else "无应答")
         if ann:
             check("announce 携带 ips / token / name", bool(ann.get("ips")) and bool(ann.get("token")) and bool(ann.get("name")),
@@ -288,11 +288,11 @@ def main():
         data = log_path.read_bytes()[log_size:].decode("utf-8", "replace")
         tail = [ln for ln in data.splitlines() if ln.strip()][-25:]
         print("\n".join(tail))
-        for key in ("自动帧率", "局域网自动发现", "mDNS 已发布"):
+        for key in ("自动帧率", "局域网自动发现", "mDNS 已发布", "权限：管理员", "虚拟显示器驱动"):
             check(f"日志包含: {key}", any(key in ln for ln in tail))
 
     passed = sum(1 for _, ok in results if ok)
-    print(f"\n===== exe 1.5.2 验收: {passed}/{len(results)} 通过 =====")
+    print(f"\n===== exe 1.5.3 验收: {passed}/{len(results)} 通过 =====")
     if passed != len(results):
         sys.exit(2)
 
