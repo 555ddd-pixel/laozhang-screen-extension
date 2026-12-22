@@ -18,6 +18,8 @@
 
 <p><img src="docs/screenshots/mobile.png" width="720" alt="手机端页面（背景图 + 半透明毛玻璃）"></p>
 
+> 1.5.4 新增：**画面叠加电脑鼠标光标**——扩展屏 / 镜像推流中不再看不到鼠标，光标形状（箭头、手型、I 型等）与热点位置真实还原，按所在显示器叠加（光标在主屏时扩展屏画面不误画）；触摸反向控制时也能看到落点。
+>
 > 1.5.3 新增：**打开软件自动请求 UAC 管理员权限 + 启动后台自动安装内置虚拟显示器驱动**（解决部分电脑无法当成扩展屏：普通权限装不上驱动、等一会儿才出现扩展屏、切换无反馈等），桌面窗口与网页控制台自动识别新出现的扩展屏。
 >
 > 1.4.0 新增：**可换背景图（默认内置背景，可从相册/文件换图，支持 GIF 动图）** + **内容透明化**（整窗不透明，卡片为半透明玻璃层，完整露出背景图）。
@@ -55,9 +57,9 @@ laozhang-screen-extension/
 ├─ start_pc.sh               macOS / Linux 启动脚本
 ├─ dist/                     编译成品
 │  ├─ 老张的屏幕拓展工具.exe
-│  │                                   电脑端桌面程序（单文件 v1.5.3，内嵌 adb + 虚拟显示器驱动）
-│  ├─ 老张的屏幕拓展工具-1.5.3-release.apk  Android App（Release 签名，最新）
-│  └─ 老张的屏幕拓展工具-1.5.3-debug.apk    Android App（Debug）
+│  │                                   电脑端桌面程序（单文件 v1.5.4，内嵌 adb + 虚拟显示器驱动）
+│  ├─ 老张的屏幕拓展工具-1.5.4-release.apk  Android App（Release 签名，最新）
+│  └─ 老张的屏幕拓展工具-1.5.4-debug.apk    Android App（Debug）
 ├─ pc/                       电脑端（Python）
 │  ├─ app.py                 桌面程序入口（GUI + 服务一体，打包入口）
 │  ├─ server.py              HTTP + WebSocket 服务、协议、输入事件分发
@@ -135,10 +137,10 @@ python server.py --open-panel
 
 **已编译好的安装包（本机实测构建）：**
 
-- `dist/老张的屏幕拓展工具-1.5.3-release.apk`（Release 签名版，推荐）
-- `dist/老张的屏幕拓展工具-1.5.3-debug.apk`（Debug 版，带调试信息）
+- `dist/老张的屏幕拓展工具-1.5.4-release.apk`（Release 签名版，推荐）
+- `dist/老张的屏幕拓展工具-1.5.4-debug.apk`（Debug 版，带调试信息）
 
-安装：`adb install -r dist/老张的屏幕拓展工具-1.5.3-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
+安装：`adb install -r dist/老张的屏幕拓展工具-1.5.4-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
 
 自己重新编译（本机已验证通过）：
 
@@ -391,7 +393,7 @@ SendInput 鼠标移动实测误差 ≤1px。
 - 桌面窗口截图 + 真实鼠标点击：内容透明弹窗、远程访问弹窗、更换背景图文件对话框均可由侧边栏打开并正常关闭；
 - 回归：`tests/smoke_test.py` **13/13**、`tests/extended_test.py` **20/20**、`tests/wan_test.py` **22/22**、`tests/exe_110_test.py`（1.5.2 exe）**34/34** 全部通过；
 - Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 已重签（v2+v3 校验通过），`versionName='1.5.2' versionCode='6'`；iOS 工程版本同步为 1.5.2（build 6，Windows 未编译）；
-- 交付成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.3-release.apk`、`dist/老张的屏幕拓展工具-1.5.3-debug.apk`。
+- 交付成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.4-release.apk`、`dist/老张的屏幕拓展工具-1.5.4-debug.apk`。
 
 
 ## 十六、1.5.2：软件内置「使用说明」，跟着步骤一步步操作
@@ -409,7 +411,7 @@ SendInput 鼠标移动实测误差 ≤1px。
 - 桌面窗口：`使用说明` 弹窗渲染、滚动、底部 4 个按钮完整显示；侧边栏 5 项（更换背景图 / 恢复默认背景 / 内容透明 / 远程访问 / 使用说明）布局正常。
 - 回归：`smoke_test` **13/13**、`extended_test` **20/20**、`wan_test` **22/22**、`exe_110_test`（1.5.2 exe）**34/34** 全部通过。
 - Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 重签通过（v2+v3，`versionName='1.5.2' versionCode='7'`）；iOS 工程版本同步为 1.5.2（build 7，Windows 未编译）。
-- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.3-release.apk`、`dist/老张的屏幕拓展工具-1.5.3-debug.apk`。
+- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.4-release.apk`、`dist/老张的屏幕拓展工具-1.5.4-debug.apk`。
 
 
 ## 十七、1.5.3：启动自动提权（UAC）+ 自动安装虚拟显示器驱动
@@ -428,5 +430,23 @@ SendInput 鼠标移动实测误差 ≤1px。
 - 新增 `tests/auto_driver_test.py` **15/15** 通过：驱动状态/幂等复用、未装自动安装成功/失败、UAC 取消（返回码 5）与成功（>32）、源码/打包模式命令拼装、启动后台流程 4 种分支、`DisplaySwitch` 失败报错；
 - 回归：`smoke_test` **13/13**、`extended_test` **20/20**、`wan_test` **22/22**、`exe_110_test`（1.5.3 exe，含启动日志「权限：管理员」「虚拟显示器驱动」检查）**36/36** 全部通过；
 - Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 重签通过（v2+v3，`versionName='1.5.3' versionCode='8'`）；iOS 工程版本同步为 1.5.3（build 8，Windows 未编译）；
-- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.3-release.apk`、`dist/老张的屏幕拓展工具-1.5.3-debug.apk`。
+- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.4-release.apk`、`dist/老张的屏幕拓展工具-1.5.4-debug.apk`。
 - 说明：真实 UAC 同意弹窗与干净机器首次驱动安装需在非管理员桌面环境验证（本机已是管理员且驱动已安装，自动安装分支由单元测试模拟覆盖）。
+
+
+## 十八、1.5.4：扩展屏画面显示电脑鼠标光标
+
+### 1. 原因与实现
+`mss`（GDI BitBlt）与 DXGI 桌面复制拿到的只是桌面表面，**不含 Windows 硬件光标层（Overlay）**，所以推流到平板时看不到电脑鼠标（扩展屏尤其明显）。新增 `pc/core/cursor.py` 并在 `FrameProducer` 抓屏线程中对每帧叠加：
+
+- `GetCursorInfo` 读取当前光标句柄、屏幕坐标、是否显示（`CURSOR_SHOWING`；不可见 / 全屏游戏隐藏时跳过）；
+- `GetIconInfo` + `DrawIconEx` 把 `HCURSOR` 画进 32 位 DIB，转成 RGBA 小图（含热点偏移与抗锯齿透明边缘），按光标句柄缓存（上限 64 个，箭头/手型/I 型等切换不重复转换）；单色光标用“品红底 + 透明映射”兼容；
+- 每帧按采集显示器 `rect` 换算位置：**光标在哪个显示器范围内才叠加到哪块屏的画面**（扩展屏与主屏互不干扰），`monitor=0` 全部屏幕同样适用；画面缩放时位置与光标尺寸按比例换算，负坐标 / 边缘自动裁剪；
+- 任何一步失败都静默跳过，不影响正常推流；非 Windows 原样返回。无需改动 Android / iOS / 网页端，客户端直接能看到鼠标。
+
+### 2. 1.5.4 实测
+- 真实扩展屏验证：把系统鼠标移到扩展屏（虚拟显示器）坐标 `(2320, 400)`，扩展屏抓帧叠加后 144 个像素发生变化（32×32 光标图，alpha 0..255、144 个不透明像素）；同一时刻主屏帧叠加前后 0 像素变化（不串屏）；
+- 新增 `tests/cursor_test.py` **9/9** 通过：光标提取（形状/热点/透明通道）、范围内叠加、范围外不叠加、左上负坐标裁剪、右下边缘不越界、光标不可见原样返回、`FrameProducer` 抓屏循环确实调用叠加；
+- 回归：`smoke_test` **13/13**、`extended_test` **20/20**、`wan_test` **22/22**、`exe_110_test`（1.5.4 exe）**36/36**、`auto_driver_test` **15/15** 全部通过；
+- Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 重签通过（v2+v3，`versionName='1.5.4' versionCode='9'`）；iOS 工程版本同步为 1.5.4（build 9，Windows 未编译）；
+- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.4-release.apk`、`dist/老张的屏幕拓展工具-1.5.4-debug.apk`。

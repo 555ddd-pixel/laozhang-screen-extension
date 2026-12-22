@@ -20,6 +20,8 @@ from dataclasses import dataclass
 import mss
 from PIL import Image
 
+from . import cursor as win_cursor
+
 # Windows 默认计时器粒度 15.6ms，会让帧率限速严重偏低；提到 1ms
 if sys.platform == "win32":
     try:
@@ -424,6 +426,11 @@ class FrameProducer:
                     mms.close()
                 except Exception:
                     rect = (0, 0, img.size[0], img.size[1])
+            # 抓屏结果不含系统光标层：把当前鼠标光标叠到画面上（落在该显示器内才画）
+            try:
+                win_cursor.overlay(img, rect)
+            except Exception:
+                pass
             self.stats["grab_ms"] = round(grab_ms, 2)
 
             with self._cond:
