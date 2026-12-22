@@ -171,7 +171,7 @@ async def test_server(tmp: Path):
             check("初始：remote 未开启且本机免口令", r.status == 200 and st0.get("remote", {}).get("active") is False
                   and st0.get("remote", {}).get("enabled") is False and st0.get("tokenRequired") is False,
                   f"remote={st0.get('remote')}")
-            check("/status 含版本 1.5.1", st0.get("version") == "1.5.1", str(st0.get("version")))
+            check("/status 含版本 1.5.2", st0.get("version") == "1.5.2", str(st0.get("version")))
 
             async with sess.post(base + "/api/remote", json={"enabled": True, "mode": "cloudflare"}) as r:
                 up = await r.json()

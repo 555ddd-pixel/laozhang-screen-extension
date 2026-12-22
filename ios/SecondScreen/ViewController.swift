@@ -320,17 +320,30 @@ final class ViewController: UIViewController, RemoteClientDelegate, UITextFieldD
         scanBtn.addAction(UIAction { [weak self] _ in self?.openScanner() }, for: .touchUpInside)
         panel.addArrangedSubview(scanBtn)
 
+        let bottomRow = UIStackView()
+        bottomRow.axis = .horizontal
+        bottomRow.spacing = 8
+        bottomRow.distribution = .fillEqually
+
+        let helpBtn = UIButton(type: .system)
+        helpBtn.setTitle("使用说明", for: .normal)
+        helpBtn.setTitleColor(UIColor(red: 0.58, green: 0.77, blue: 0.99, alpha: 1), for: .normal)
+        helpBtn.titleLabel?.font = .systemFont(ofSize: 14)
+        helpBtn.addAction(UIAction { [weak self] _ in self?.showGuide() }, for: .touchUpInside)
+        bottomRow.addArrangedSubview(helpBtn)
+
         let closeBtn = UIButton(type: .system)
         closeBtn.setTitle("关闭", for: .normal)
         closeBtn.setTitleColor(UIColor(white: 0.62, alpha: 1), for: .normal)
         closeBtn.titleLabel?.font = .systemFont(ofSize: 14)
-        closeBtn.translatesAutoresizingMaskIntoConstraints = false
-        closeBtn.heightAnchor.constraint(equalToConstant: 36).isActive = true
         closeBtn.addAction(UIAction { [weak self] _ in
             self?.view.endEditing(true)
             self?.panel.isHidden = true
         }, for: .touchUpInside)
-        panel.addArrangedSubview(closeBtn)
+        bottomRow.addArrangedSubview(closeBtn)
+        bottomRow.translatesAutoresizingMaskIntoConstraints = false
+        bottomRow.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        panel.addArrangedSubview(bottomRow)
 
         NSLayoutConstraint.activate([
             panel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
@@ -338,6 +351,30 @@ final class ViewController: UIViewController, RemoteClientDelegate, UITextFieldD
             panel.widthAnchor.constraint(equalToConstant: 300),
         ])
         panel.isHidden = true
+    }
+
+    private func showGuide() {
+        let msg = """
+        【同一 Wi-Fi：手机扫码连接】
+        1. 电脑端打开「老张的屏幕拓展工具」并保持窗口运行（窗口显示连接地址，口令见窗口 / 控制台右上角）。
+        2. 手机与电脑连同一个 Wi-Fi。
+        3. 点「扫码连接」扫电脑窗口或控制台「连接手机」页的二维码；也可填地址与口令后点「连接」。
+        4. 连上后触控操作电脑鼠标；工具栏可发键盘、右键和 Ctrl/Alt/Shift/Esc/Tab/Enter；点「背景」可换背景图。
+
+        【不在同一 Wi-Fi：外网远程控制】
+        1. 在电脑窗口左侧边栏或控制台「远程访问」点开启（推荐保持「自动」，优先 Cloudflare 隧道）。
+        2. 点「扫码连接」扫电脑上显示的「远程访问」二维码，并确认手机可访问外网。
+        3. 用完后回电脑端点「关闭远程访问」；远程地址含口令，请勿外传。
+
+        【常见问题】
+        · 扫码 / 连接失败：确认同一 Wi-Fi、电脑防火墙允许程序；或点「搜索同一网络中的电脑」。
+        · 口令错误：看电脑窗口 / 控制台右上角的 6 位口令（不区分大小写）。
+        · 画面卡顿：电脑控制台「画面与性能」调低输出宽度 / 帧率 / 画质。
+        · 断线：会自动回到连接面板，重新扫码或点「连接」即可。
+        """
+        let alert = UIAlertController(title: "使用说明", message: msg, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "我知道了", style: .default))
+        present(alert, animated: true)
     }
 
     private func buildHiddenField() {

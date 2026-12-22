@@ -72,3 +72,22 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavi
 .toast{position:fixed;left:50%;bottom:calc(78px + env(safe-area-inset-bottom));transform:translateX(-50%);
   max-width:80vw;padding:9px 16px;border-radius:12px;background:rgba(17,24,39,.92);border:1px solid rgba(255,255,255,.1);
   color:#f3f4f6;font-size:13px;z-index:60;pointer-events:none;text-align:center}
+
+/* 使用说明浮层 */
+.help-card{width:min(400px,100%);max-height:calc(100vh - 40px);display:flex;flex-direction:column;
+  text-align:left;padding:20px 18px 16px}
+.help-logo{text-align:center;font-size:19px;letter-spacing:1px;margin-bottom:10px}
+.help-body{overflow-y:auto;-webkit-overflow-scrolling:touch;padding-right:4px;margin-bottom:12px;flex:1 1 auto}
+.help-h{font-size:13px;font-weight:700;color:#f3f4f6;margin:12px 0 8px}
+.help-h:first-child{margin-top:0}
+.steps{list-style:none;margin:0;padding:0;counter-reset:step}
+.steps li{counter-increment:step;position:relative;padding:0 0 10px 30px;font-size:12px;
+  line-height:1.7;color:#cbd5e1}
+.steps li:last-child{padding-bottom:2px}
+.steps li::before{content:counter(step);position:absolute;left:0;top:1px;width:20px;height:20px;
+  border-radius:50%;background:#2563eb;color:#fff;font-size:11px;font-weight:700;
+  display:flex;align-items:center;justify-content:center}
+.steps li b{color:#f3f4f6}
+.help-faq{margin:0;padding-left:18px;font-size:12px;line-height:1.7;color:#cbd5e1}
+.help-faq li{margin-bottom:6px}
+.help-faq b{color:#f3f4f6}

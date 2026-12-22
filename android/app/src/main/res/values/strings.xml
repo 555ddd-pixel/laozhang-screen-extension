@@ -6,6 +6,7 @@
     <string name="btn_connect">连接</string>
     <string name="btn_scan">扫码连接</string>
     <string name="btn_close">关闭</string>
+    <string name="btn_help">使用说明</string>
     <string name="btn_bg">背景</string>
     <string name="bg_title">背景图</string>
     <string name="bg_pick">从相册选择图片 / 动图（GIF、WebP）</string>

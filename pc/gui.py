@@ -190,7 +190,7 @@ class App:
     STAT_H = 176
     GAP = 12
     SIDEBAR_W = 138     # 左侧功能边栏宽
-    SIDEBAR_H = 232
+    SIDEBAR_H = 272
 
     def __init__(self, root: tk.Tk, server):
         self.root = root
@@ -211,6 +211,7 @@ class App:
         self._glass_save_job = None
         self._glass_win = None
         self._wan_win = None
+        self._help_win = None
         self._wan_qr_photo = None
         self._wan_qr_key = ""
         self._slider_drag = False
@@ -370,8 +371,9 @@ class App:
         self.t_bg_reset = self._mklink("恢复默认背景", 0, 36, self._reset_bg, anchor="center")
         self.t_glass_link = self._mklink("内容透明", 0, 36, self._glass_popup, anchor="center")
         self.t_wan_link = self._mklink("远程访问", 0, 36, self._wan_popup, anchor="center")
+        self.t_help_link = self._mklink("使用说明", 0, 36, self._help_popup, anchor="center")
         # 侧边栏按钮整块矩形都可点（由 _nav_hits 处理），去掉文字自身的点击绑定避免重复触发
-        for _it in (self.t_bg_pick, self.t_bg_reset, self.t_glass_link, self.t_wan_link):
+        for _it in (self.t_bg_pick, self.t_bg_reset, self.t_glass_link, self.t_wan_link, self.t_help_link):
             self._link_items.discard(_it)
             c.tag_unbind(_it, "<Button-1>")
 
@@ -563,6 +565,128 @@ class App:
             srv.save_prefs(prefs)
         except Exception:
             pass
+
+    def _help_popup(self):
+        """使用说明：跟着步骤完成同一 Wi-Fi 扫码连接与异地外网远程访问。"""
+        win = self._help_win
+        if win is not None and win.winfo_exists():
+            win.lift()
+            return
+        win = tk.Toplevel(self.root)
+        self._help_win = win
+        win.title("使用说明")
+        win.configure(bg="#121722")
+        win.resizable(True, True)
+        try:
+            win.transient(self.root)
+        except Exception:
+            pass
+        ico = _asset_path("icon.ico")
+        if os.path.exists(ico):
+            try:
+                win.iconbitmap(default=ico)
+            except Exception:
+                pass
+
+        head = tk.Frame(win, bg="#121722")
+        head.pack(fill="x", padx=20, pady=(14, 6))
+        tk.Label(head, text="使用说明", bg="#121722", fg="#f3f4f6",
+                 font=(FONT, 12, "bold")).pack(anchor="w")
+        tk.Label(head, text="按步骤操作即可：先同一 Wi-Fi 扫码，再按需开启外网远程访问",
+                 bg="#121722", fg="#9ca3af", font=(FONT, 8)).pack(anchor="w", pady=(2, 0))
+
+        btns = tk.Frame(win, bg="#121722")
+        btns.pack(side="bottom", fill="x", padx=18, pady=(6, 14))
+        body = tk.Frame(win, bg="#121722")
+        body.pack(fill="both", expand=True, padx=18, pady=(0, 6))
+        txt = tk.Text(body, wrap="word", bg="#0f1624", fg="#e5e7eb", bd=0, relief="flat",
+                      highlightthickness=1, highlightbackground="#1f2937", highlightcolor="#1f2937",
+                      font=(FONT, 9), padx=14, pady=12, spacing1=2, spacing3=4, cursor="arrow",
+                      insertwidth=0, selectbackground="#1e3a5f", height=22)
+        sb = ttk.Scrollbar(body, orient="vertical", command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        txt.pack(side="left", fill="both", expand=True)
+
+        txt.tag_configure("h", font=(FONT, 10, "bold"), foreground="#93c5fd", spacing1=10, spacing3=4)
+        txt.tag_configure("step", font=(FONT, 9), foreground="#e5e7eb", lmargin1=4, lmargin2=4)
+        txt.tag_configure("note", font=(FONT, 8), foreground="#94a3b8", lmargin1=4, lmargin2=4)
+        txt.tag_configure("q", font=(FONT, 9, "bold"), foreground="#fbbf24")
+
+        def add(text, tag=None):
+            txt.insert("end", text + "\n", tag or "step")
+
+        add("一、同一 Wi-Fi：手机扫码连接电脑", "h")
+        add("1. 电脑端保持本窗口运行：顶栏显示连接地址，左侧「手机扫码连接」卡片有二维码，口令在窗口或控制台右上角。")
+        add("2. 手机和电脑连同一个 Wi-Fi。")
+        add("3. 用手机相机 / 浏览器扫左侧二维码，自动打开手机控制页；也可安装 Android / iOS App，点「扫码连接」扫同一个二维码。")
+        add("4. 连接成功：手机显示电脑桌面，直接触控操作鼠标；底部工具栏可调出键盘、右键、Ctrl / Alt / Shift / Esc / Tab / Enter；点「背景」可换手机背景，点「断开」回到连接页。")
+        add("提示：控制台「连接手机」页还有 USB 有线连接（Android 开 USB 调试 → 建立 USB 隧道 → 扫 USB 二维码）。", "note")
+
+        add("二、不在同一 Wi-Fi：外网远程控制（异地手机 / 另一台电脑）", "h")
+        add("1. 左侧边栏点「远程访问」（或控制台左侧「远程访问」页）。")
+        add("2. 接入方式保持「自动」即可（优先 Cloudflare 隧道，免路由器设置）；路由器有公网 IP 且开了 UPnP 也可选「路由器端口映射（UPnP）」。")
+        add("3. 点「开启远程访问」，等状态变成「已开启」。首次用 Cloudflare 隧道会自动下载 cloudflared（约 60MB，需联网）。")
+        add("4. 手机扫远程访问二维码，或把远程地址（含口令）复制到另一台电脑浏览器打开；App 用「扫码连接」扫远程二维码。")
+        add("5. 用完后回到「远程访问」点「关闭远程访问」拆除隧道 / 端口映射。远程地址等同于口令，请勿外传。", "note")
+
+        add("三、控制台：画面与性能 / 背景图 / 实时状态", "h")
+        add("点下方「打开控制台」，左侧边栏分页操作：连接手机（扫码 / USB）、画面与性能（采集屏幕、输出宽度、帧率、画质、触控反向、自动发现）、背景图（更换 / 恢复默认）、远程访问、实时状态、使用说明。")
+
+        add("四、常见问题", "h")
+        add("扫码打不开 / 一直转圈？", "q")
+        add("确认手机与电脑在同一 Wi-Fi；Windows 防火墙弹窗选「允许」放行本程序；控制台「连接手机」页可切换「网络地址」换一个 IP 再扫。")
+        add("提示口令错误？", "q")
+        add("口令为 6 位字符（不区分大小写），看电脑窗口或控制台右上角；扫码会自动带入。")
+        add("画面卡顿 / 模糊？", "q")
+        add("控制台「画面与性能」调低输出宽度、帧率或画质；同一 Wi-Fi 下优先 5G 频段。")
+        add("断线了？", "q")
+        add("手机端自动回到连接页并在后台重连，可点「停止重连」；重新扫码或点「连接」即可恢复。")
+        txt.configure(state="disabled")
+
+        def open_console():
+            try:
+                import webbrowser
+                port = getattr(self.state, "port", 9471)
+                token = getattr(self.state, "token", "")
+                webbrowser.open(f"http://127.0.0.1:{port}/panel?token={token}")
+            except Exception:
+                pass
+
+        def go_wan():
+            try:
+                win.destroy()
+            except Exception:
+                pass
+            self._wan_popup()
+
+        for text, cb, primary in (
+            ("打开控制台", open_console, True),
+            ("去开启远程访问", go_wan, False),
+            ("更换背景图", self._choose_bg, False),
+            ("关闭", lambda: win.destroy(), False),
+        ):
+            tk.Button(btns, text=text, command=cb,
+                      bg="#2563eb" if primary else "#1f2937",
+                      fg="#ffffff" if primary else "#e5e7eb",
+                      activebackground="#1d4ed8" if primary else "#374151",
+                      activeforeground="#ffffff", relief="flat", bd=0, padx=12, pady=6,
+                      font=(FONT, 9, "bold" if primary else "normal"),
+                      cursor="hand2").pack(side="left", padx=(0, 8))
+
+        win.update_idletasks()
+        ww, wh = 600, 640
+        try:
+            sw = win.winfo_screenwidth()
+            sh = win.winfo_screenheight()
+            ww = min(ww, max(420, sw - 60))
+            wh = min(wh, max(420, sh - 100))
+            rx = self.root.winfo_rootx() + (self.root.winfo_width() - ww) // 2
+            ry = self.root.winfo_rooty() + max(20, (self.root.winfo_height() - wh) // 2)
+            win.geometry(f"{ww}x{wh}+{max(0, rx)}+{max(0, ry)}")
+        except Exception:
+            win.geometry("600x640")
+        win.protocol("WM_DELETE_WINDOW", win.destroy)
 
     def _glass_popup(self):
         """内容透明调节：只调卡片 / 面板的半透明度，背景图始终完整显示；窗口不透明。"""
@@ -860,6 +984,7 @@ class App:
             (self.t_bg_reset, self._reset_bg),
             (self.t_glass_link, self._glass_popup),
             (self.t_wan_link, self._wan_popup),
+            (self.t_help_link, self._help_popup),
         )
         for i, (item, cb) in enumerate(nav_defs):
             iy = ly + 68 + i * 44
@@ -948,7 +1073,8 @@ class App:
         # 侧边栏功能按钮底（隐藏项不画，例如默认背景时的「恢复默认」）
         for (x0, y0, x1, y1, r), it in zip(self._nav_rects,
                                             (self.t_bg_pick, self.t_bg_reset,
-                                             self.t_glass_link, self.t_wan_link)):
+                                             self.t_glass_link, self.t_wan_link,
+                                             self.t_help_link)):
             try:
                 if self.canvas.itemcget(it, "state") == "hidden":
                     continue

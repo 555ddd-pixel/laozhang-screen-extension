@@ -387,7 +387,7 @@
   var navNames = navItems.map(function (b) { return b.getAttribute('data-view'); });
   var navTitles = {
     link: '连接手机', display: '画面与性能', bg: '背景图',
-    remote: '远程访问', stats: '实时状态'
+    remote: '远程访问', stats: '实时状态', guide: '使用说明'
   };
   var baseTitle = '老张的屏幕拓展工具 · 控制台';
   var curView = 'link';
@@ -406,6 +406,13 @@
   }
   navItems.forEach(function (b) {
     b.addEventListener('click', function () { showView(b.getAttribute('data-view')); });
+  });
+  // 使用说明里的跳转按钮
+  [].slice.call(document.querySelectorAll('.nav-jump')).forEach(function (b) {
+    b.addEventListener('click', function () {
+      showView(b.getAttribute('data-goto'));
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
+    });
   });
   window.addEventListener('hashchange', function () {
     showView((location.hash || '').replace(/^#/, ''), true);

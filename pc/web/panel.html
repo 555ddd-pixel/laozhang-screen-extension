@@ -147,6 +147,20 @@
     opacity: 0; pointer-events: none; transition: opacity .2s;
   }
   .toast.show { opacity: 1; }
+
+  /* 使用说明页 */
+  .steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+  .steps li { counter-increment: step; position: relative; padding: 2px 0 12px 38px;
+    font-size: 13px; line-height: 1.75; color: #374151; }
+  .steps li::before { content: counter(step); position: absolute; left: 0; top: 2px;
+    width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff;
+    font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .steps li b { color: #111827; }
+  .steps li:last-child { padding-bottom: 2px; }
+  .guide-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .faq { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.8; color: #374151; }
+  .faq li { margin-bottom: 4px; }
+  .faq b { color: #111827; }
 </style>
 </head>
 <body>
@@ -166,6 +180,7 @@
       <button type="button" class="nav-item" data-view="bg">背景图</button>
       <button type="button" class="nav-item" data-view="remote">远程访问</button>
       <button type="button" class="nav-item" data-view="stats">实时状态</button>
+      <button type="button" class="nav-item" data-view="guide">使用说明</button>
       <div class="nav-sep"></div>
       <div class="nav-note">电脑窗口、手机页面与平板 App 共用背景图和设置</div>
     </aside>
@@ -277,6 +292,56 @@
           <div class="usbqr" id="wan-qr" style="display:none">
             <img id="wan-qr-img" alt="远程访问二维码">
             <span id="wan-url" title="点击复制"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 使用说明：跟着步骤操作 -->
+      <section class="view" id="view-guide">
+        <div class="card">
+          <h2>使用说明 · 三步连上手机</h2>
+          <p class="hint">按顺序操作即可；每一步都带跳转按钮，跟着做就行</p>
+          <ol class="steps">
+            <li><b>电脑端保持运行</b>：桌面窗口开着，顶栏会显示连接地址和 6 位口令（控制台右上角也能看到口令）。</li>
+            <li><b>手机和电脑连同一个 Wi-Fi</b>：手机用相机或浏览器扫电脑上的二维码（桌面窗口左侧或下方「连接手机」页），会自动打开手机控制页；也可以安装 Android / iOS App 后用 App 内「扫码连接」。
+              <div class="guide-actions"><button type="button" class="btn-soft nav-jump" data-goto="link">去「连接手机」看二维码</button></div>
+            </li>
+            <li><b>开始控制</b>：手机显示电脑画面后，直接用触控操作鼠标；底部工具栏「键盘 / 右键 / Ctrl / Alt / Shift / Esc / Tab / Enter」可发送按键，「背景」可换手机背景，「断开」会回到连接页。</li>
+          </ol>
+        </div>
+
+        <div class="card">
+          <h2>异地远程控制（不在同一 Wi-Fi）</h2>
+          <p class="hint">让外地的手机、另一台电脑用浏览器也能控制这台电脑</p>
+          <ol class="steps">
+            <li><b>打开远程访问</b>：点下面按钮进入「远程访问」页（桌面窗口左侧边栏也有「远程访问」）。
+              <div class="guide-actions"><button type="button" class="btn-soft nav-jump" data-goto="remote">去「远程访问」开启</button></div>
+            </li>
+            <li><b>选择接入方式</b>：一般保持「自动（优先 Cloudflare 隧道）」即可；路由器有公网 IP 且开启了 UPnP 时也可选「路由器端口映射（UPnP）」。</li>
+            <li><b>点「开启远程访问」</b>，等状态变成「已开启」。首次用 Cloudflare 隧道会自动下载 cloudflared（约 60MB，需联网）。</li>
+            <li><b>异地连接</b>：用手机扫页面上的远程二维码，或把远程地址（含口令）复制到另一台电脑浏览器打开；App 可用「扫码连接」扫远程二维码。</li>
+            <li><b>用完关闭</b>：回到「远程访问」点「关闭远程访问」，立即拆除隧道 / 端口映射。远程地址含口令，请勿外传。</li>
+          </ol>
+        </div>
+
+        <div class="card">
+          <h2>常见问题</h2>
+          <ul class="faq">
+            <li><b>扫码后打不开 / 一直转圈？</b>确认手机和电脑在同一个 Wi-Fi；Windows 防火墙弹窗要允许 Python / 老张的屏幕拓展工具；「连接手机」页可切换「网络地址」换一个 IP 再扫。</li>
+            <li><b>提示口令错误？</b>口令是电脑端显示（或控制台右上角）的 6 位字符，不区分大小写；扫码会自动带上口令。</li>
+            <li><b>画面卡顿 / 模糊？</b>到「画面与性能」调低输出宽度、帧率或画质；同一 Wi-Fi 下优先用 5G 频段。</li>
+            <li><b>断线了？</b>手机端会自动回到连接页并后台重连，可点「停止重连」；重新扫码或点「连接」即可恢复。</li>
+            <li><b>USB 有线连接（Android）？</b>手机开「USB 调试」连电脑，在「连接手机」页点「建立 USB 隧道」，再扫 USB 二维码。</li>
+          </ul>
+        </div>
+
+        <div class="card">
+          <h2>个性化</h2>
+          <p class="hint" style="margin-bottom:10px">电脑窗口、手机页面、控制台共用同一张背景图；桌面窗口卡片透明度可单独调。</p>
+          <div class="guide-actions">
+            <button type="button" class="btn-soft nav-jump" data-goto="bg">更换背景图 / 恢复默认</button>
+            <button type="button" class="btn-soft nav-jump" data-goto="display">调整画面与性能</button>
+            <button type="button" class="btn-soft nav-jump" data-goto="stats">查看实时状态</button>
           </div>
         </div>
       </section>

@@ -17,6 +17,7 @@
   var overlay = $('#overlay'), overlayMsg = $('#overlay-msg');
   var form = $('#connect-form'), inputToken = $('#input-token'), inputHost = $('#input-host');
   var btnCancel = $('#btn-cancel');
+  var helpModal = $('#help'), btnHelp = $('#btn-help'), btnHelpTb = $('#btn-help-tb'), btnHelpClose = $('#btn-help-close');
   var kb = $('#kb');
   var toastEl = $('#toast');
 
@@ -353,6 +354,13 @@
     state.reconnectDelay = 800;
     openSocket();
   });
+
+  if (helpModal) {
+    [btnHelp, btnHelpTb].forEach(function (b) {
+      if (b) b.addEventListener('click', function () { show(helpModal); });
+    });
+    if (btnHelpClose) btnHelpClose.addEventListener('click', function () { hide(helpModal); });
+  }
 
   btnCancel.addEventListener('click', function () {
     state.manualClose = true;

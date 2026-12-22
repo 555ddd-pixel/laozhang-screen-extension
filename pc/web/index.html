@@ -42,6 +42,7 @@
   <button type="button" class="tb" data-key="enter">Enter</button>
   <button type="button" class="tb" id="btn-full" title="全屏">全屏</button>
   <button type="button" class="tb" id="btn-bg" title="更换背景图">背景</button>
+  <button type="button" class="tb" id="btn-help-tb" title="使用说明">说明</button>
   <button type="button" class="tb danger" id="btn-disconnect" title="断开">断开</button>
 </div>
 
@@ -63,10 +64,41 @@
     </form>
     <div class="tip">扫描电脑端二维码可自动填入口令与地址</div>
     <div class="bgrow">
+      <button type="button" id="btn-help" class="linkbtn">使用说明</button>
+      <span class="dim">·</span>
       <button type="button" id="btn-bg-pick" class="linkbtn">更换背景图</button>
       <span class="dim">·</span>
       <button type="button" id="btn-bg-reset" class="linkbtn hidden">恢复默认背景</button>
     </div>
+  </div>
+</div>
+
+<!-- 使用说明浮层 -->
+<div id="help" class="overlay hidden">
+  <div class="card help-card">
+    <div class="logo help-logo">使用说明</div>
+    <div class="help-body">
+      <p class="help-h">同一 Wi-Fi：连接电脑（三步）</p>
+      <ol class="steps">
+        <li><b>电脑端保持运行</b>：桌面窗口上显示连接地址和 6 位口令（控制台右上角也能看到口令）。</li>
+        <li><b>手机和电脑连同一个 Wi-Fi</b>：用手机相机扫电脑上的二维码打开本页；或在本页输入口令（地址留空=当前地址）后点「连接」。</li>
+        <li><b>开始控制</b>：连接后直接触控操作电脑鼠标；底部工具栏可发键盘、右键、Ctrl/Alt/Shift/Esc/Tab/Enter，点「背景」可换手机背景，点「断开」返回连接页。</li>
+      </ol>
+      <p class="help-h">不在同一 Wi-Fi：外网远程控制</p>
+      <ol class="steps">
+        <li>在电脑窗口左侧边栏或控制台「远程访问」点开启（一般保持「自动」，优先 Cloudflare 隧道）。</li>
+        <li>扫电脑上显示的「远程访问」二维码，或在浏览器打开复制来的远程地址（含口令）；App 可用「扫码连接」扫远程二维码。</li>
+        <li>用完后回到电脑端点「关闭远程访问」；远程地址等同于口令，请勿外传。</li>
+      </ol>
+      <p class="help-h">常见问题</p>
+      <ul class="help-faq">
+        <li><b>连不上？</b>确认手机与电脑在同一 Wi-Fi；电脑防火墙允许本程序；或让对方在控制台「连接手机」页切换网络地址后再扫。</li>
+        <li><b>口令错误？</b>看电脑窗口或控制台右上角的 6 位口令（不区分大小写），扫码会自动带入。</li>
+        <li><b>画面卡顿？</b>在电脑控制台「画面与性能」调低输出宽度、帧率或画质。</li>
+        <li><b>断线了？</b>会自动回到连接页并后台重连，可点「停止重连」；重新扫码或点「连接」即可。</li>
+      </ul>
+    </div>
+    <button type="button" id="btn-help-close" class="primary">我知道了</button>
   </div>
 </div>
 

@@ -111,6 +111,7 @@ class MainActivity : AppCompatActivity(), RemoteClient.Listener {
         val btnConnect: TextView = findViewById(R.id.btnConnect)
         val btnScan: TextView = findViewById(R.id.btnScan)
         val btnPanelClose: TextView = findViewById(R.id.btnPanelClose)
+        val btnHelp: TextView = findViewById(R.id.btnHelp)
         modButtons.addAll(listOf(btnCtrl, btnAlt, btnShift))
 
         client = RemoteClient(this)
@@ -122,6 +123,7 @@ class MainActivity : AppCompatActivity(), RemoteClient.Listener {
         btnMenu.setOnClickListener { showPanel() }
         btnBg.setOnClickListener { showBgMenu() }
         btnPanelClose.setOnClickListener { connectPanel.visibility = View.GONE }
+        btnHelp.setOnClickListener { showGuide() }
         btnConnect.setOnClickListener { doConnect() }
         btnScan.setOnClickListener { startScan() }
         btnDiscover.setOnClickListener { startDiscovery(autoConnect = false) }
@@ -282,6 +284,29 @@ class MainActivity : AppCompatActivity(), RemoteClient.Listener {
             hudDot.background.setTint(Color.parseColor(colorHex))
         } catch (_: Throwable) {
         }
+    }
+
+    private fun showGuide() {
+        val msg = "【同一 Wi-Fi：手机扫码连接】\n" +
+            "1. 电脑端打开「老张的屏幕拓展工具」并保持窗口运行（窗口和二维码旁显示连接信息，口令见窗口 / 控制台右上角）。\n" +
+            "2. 手机与电脑连同一个 Wi-Fi。\n" +
+            "3. 点「扫码连接」扫电脑窗口或控制台「连接手机」页的二维码；也可直接填地址与口令后点「连接」。\n" +
+            "4. 连上后直接用触控操作电脑鼠标；底部工具栏可发键盘、右键和 Ctrl/Alt/Shift/Esc/Tab/Enter；点「背景」可换背景图。\n\n" +
+            "【不在同一 Wi-Fi：外网远程控制】\n" +
+            "1. 在电脑窗口左侧边栏或控制台「远程访问」点开启（推荐保持「自动」，优先 Cloudflare 隧道）。\n" +
+            "2. 点「扫码连接」扫电脑上显示的「远程访问」二维码，并确认手机可访问外网。\n" +
+            "3. 用完后回到电脑端点「关闭远程访问」；远程地址含口令，请勿外传。\n\n" +
+            "【常见问题】\n" +
+            "· 扫码 / 连接失败：确认同一 Wi-Fi、电脑防火墙允许程序；或点「搜索同一网络中的电脑」自动发现。\n" +
+            "· 口令错误：看电脑窗口 / 控制台右上角的 6 位口令（不区分大小写）。\n" +
+            "· 画面卡顿：电脑控制台「画面与性能」调低输出宽度 / 帧率 / 画质。\n" +
+            "· 断线：会自动回到连接面板并显示原因，重新扫码或点「连接」即可。\n" +
+            "· USB 有线（可选）：手机开「USB 调试」连电脑，在电脑控制台「连接手机」页建立 USB 隧道后扫 USB 二维码。"
+        AlertDialog.Builder(this)
+            .setTitle("使用说明")
+            .setMessage(msg)
+            .setPositiveButton("我知道了", null)
+            .show()
     }
 
     private fun showPanel() {
