@@ -39,3 +39,6 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# WorkBuddy 图片预览元数据
+*.miora
