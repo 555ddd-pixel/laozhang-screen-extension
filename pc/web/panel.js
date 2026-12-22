@@ -1,0 +1,258 @@
+/* 电脑端本机控制台逻辑：轮询 /status，调用 /api/settings、/api/usb */
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  var qs = new URLSearchParams(location.search);
+  var token = (qs.get('token') || '').toUpperCase();
+
+  var el = {
+    badgeToken: $('#badge-token'), badgePort: $('#badge-port'),
+    qr: $('#qr'), wifiUrl: $('#wifi-url'), ipSel: $('#ip-sel'),
+    monSel: $('#mon-sel'), wSel: $('#w-sel'), fpsSel: $('#fps-sel'),
+    qRange: $('#q-range'), qVal: $('#q-val'), autoQ: $('#auto-q'), inputOn: $('#input-on'),
+    discOn: $('#disc-on'), discState: $('#disc-state'),
+    monHint: $('#mon-hint'), btnExtend: $('#btn-extend'),
+    btnUsb: $('#btn-usb'), usbMsg: $('#usb-msg'), usbQr: $('#usb-qr'), usbQrImg: $('#usb-qr-img'), usbUrl: $('#usb-url'),
+    stClients: $('#st-clients'), stFps: $('#st-fps'), stRes: $('#st-res'), stEnc: $('#st-enc'),
+    stTarget: $('#st-target'), stBackend: $('#st-backend'),
+    footPort: $('#foot-port'), toast: $('#toast'),
+  };
+
+  var last = null;            // 上一次 /status
+  var qrKey = '';             // 当前二维码对应的 ip
+  var usbQrShown = false;
+  var dragging = false;       // 拖动滑块期间不被轮询覆盖
+  var toastTimer = 0;
+  var lastMonKey = '';
+
+  function toast(msg) {
+    el.toast.textContent = msg;
+    el.toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.toast.classList.remove('show'); }, 1600);
+  }
+
+  function post(path, body) {
+    return fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    }).then(function (r) { return r.json(); });
+  }
+
+  function qualityHint(q) {
+    if (q < 45) return '省流';
+    if (q < 65) return '流畅';
+    if (q < 82) return '均衡';
+    return '高清';
+  }
+
+  function render(st) {
+    last = st;
+    document.title = '老张的屏幕拓展工具 · 控制台（在线 ' + st.clients + '）';
+    el.badgeToken.textContent = token || '—';
+    el.badgePort.textContent = st.port;
+    el.footPort.textContent = st.port;
+
+    // 网络地址下拉
+    var ips = st.ips && st.ips.length ? st.ips : ['127.0.0.1'];
+    if (el.ipSel.options.length !== ips.length) {
+      el.ipSel.innerHTML = '';
+      ips.forEach(function (ip) {
+        var o = document.createElement('option');
+        o.value = ip; o.textContent = ip;
+        el.ipSel.appendChild(o);
+      });
+    }
+    if (document.activeElement !== el.ipSel) el.ipSel.value = st.ip;
+    if (st.ip) el.ipSel.value = st.ip;
+
+    // 二维码
+    if (qrKey !== st.ip) {
+      qrKey = st.ip;
+      el.qr.src = '/qr.png?ip=' + encodeURIComponent(st.ip) + '&t=' + Date.now();
+    }
+    el.wifiUrl.textContent = st.wifiUrl;
+
+    // 采集屏幕下拉（单显示时是镜像；有第二块屏时可选扩展屏）
+    var mons = st.monitors || [];
+    var real = Math.max(0, mons.length - 1);
+    var monKey = mons.map(function (m, i) {
+      return [i, m.width, m.height, m.is_primary ? 1 : 0, m.virtual ? 1 : 0].join(',');
+    }).join('|');
+    if (monKey !== lastMonKey) {
+      lastMonKey = monKey;
+      el.monSel.innerHTML = '';
+      mons.forEach(function (m, i) {
+        var o = document.createElement('option');
+        o.value = String(i);
+        if (i === 0) {
+          o.textContent = '全部屏幕 (' + m.width + 'x' + m.height + ')';
+        } else {
+          var tag = m.is_primary ? '主屏' : '扩展屏';
+          var virt = m.virtual ? ' · 虚拟显示器' : '';
+          o.textContent = '屏幕 ' + i + ' · ' + tag + virt + ' (' + m.width + 'x' + m.height + ')';
+        }
+        el.monSel.appendChild(o);
+      });
+    }
+    var curMon = st.params.monitor;
+    var curObj = mons[curMon];
+    el.btnExtend.textContent = real <= 1 ? '一键开启扩展屏' : '切为扩展模式';
+    el.btnExtend.style.display = '';
+    if (real <= 1) {
+      el.monHint.textContent = '当前仅 1 块显示器 → 正在镜像主屏。点右侧按钮自动安装虚拟显示器并切为扩展屏，平板显示独立第二桌面。';
+    } else if (curObj && curObj.is_primary === false) {
+      el.monHint.textContent = '扩展屏已启用 → 平板显示独立第二桌面（不再复制主屏）。';
+    } else if (st.extendedIndex != null) {
+      el.monHint.textContent = '已检测到 ' + real + ' 块显示器：在「采集屏幕」选「扩展屏」即可把第二桌面投到平板。';
+    } else {
+      el.monHint.textContent = '已检测到 ' + real + ' 块显示器，但当前是复制模式。';
+    }
+    if (document.activeElement !== el.monSel) el.monSel.value = String(st.params.monitor);
+    if (document.activeElement !== el.wSel) el.wSel.value = String(st.params.width);
+    if (document.activeElement !== el.fpsSel) el.fpsSel.value = String(st.params.fps);
+    if (!dragging) {
+      el.qRange.value = String(st.params.quality);
+      el.qVal.textContent = st.params.quality + ' ' + qualityHint(st.params.quality);
+    }
+    el.autoQ.checked = !!st.params.auto_quality;
+    el.inputOn.checked = !!st.inputEnabled;
+
+    // 自动发现
+    var disc = st.discovery || {};
+    el.discOn.checked = !!disc.enabled;
+    el.discState.textContent = disc.enabled
+      ? ('UDP ' + (disc.port || 9472) + ' 已开启 · ' + (disc.autoPair ? '同网设备免扫码自动连接' : '设备可被发现，但需口令'))
+      : '已关闭（仍可扫码 / 手动输入连接）';
+
+    // 状态
+    el.stClients.textContent = st.clients;
+    var s = st.stats || {};
+    el.stFps.textContent = (s.fps || 0).toFixed(0);
+    var tf = s.target_fps || 0;
+    el.stTarget.textContent = (Math.round(tf) || '—') + (s.auto_fps === false ? ' 固定' : ' 自动');
+    el.stRes.textContent = (s.width || 0) + 'x' + (s.height || 0);
+    el.stEnc.textContent = (s.encode_ms || 0).toFixed(1);
+    el.stBackend.textContent = s.backend || 'mss';
+
+    // USB 状态
+    var usb = st.usb || {};
+    if (usb.ok && st.usbUrl) {
+      el.usbMsg.textContent = usb.message || 'USB 隧道已建立';
+      el.usbMsg.className = 'usbmsg ok';
+      el.btnUsb.textContent = '重新建立 USB 隧道';
+      el.usbQr.style.display = 'flex';
+      if (!usbQrShown || el.usbUrl.textContent !== st.usbUrl) {
+        usbQrShown = true;
+        el.usbUrl.textContent = st.usbUrl;
+        el.usbQrImg.src = '/qr.png?usb=1&t=' + Date.now();
+      }
+    } else {
+      if (usb.message) {
+        el.usbMsg.textContent = usb.message;
+        var bad = /失败|未找到|未检测|错误/.test(usb.message);
+        el.usbMsg.className = 'usbmsg ' + (bad ? 'err' : 'warn');
+      }
+      el.usbQr.style.display = 'none';
+      usbQrShown = false;
+    }
+  }
+
+  function poll() {
+    fetch('/status', { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(render)
+      .catch(function () { /* 服务未就绪，下次再试 */ });
+  }
+
+  // ---------------- 事件 ----------------
+  el.ipSel.addEventListener('change', function () {
+    post('/api/settings', { ip: el.ipSel.value }).then(function () { qrKey = ''; poll(); });
+  });
+
+  el.wifiUrl.addEventListener('click', function () {
+    if (!last) return;
+    (navigator.clipboard ? navigator.clipboard.writeText(last.wifiUrl) : Promise.reject())
+      .then(function () { toast('已复制连接地址'); })
+      .catch(function () { toast(last.wifiUrl); });
+  });
+
+  el.monSel.addEventListener('change', function () {
+    post('/api/settings', { monitor: parseInt(el.monSel.value, 10) }).then(poll);
+  });
+  el.wSel.addEventListener('change', function () {
+    post('/api/settings', { width: parseInt(el.wSel.value, 10) }).then(poll);
+  });
+  el.fpsSel.addEventListener('change', function () {
+    post('/api/settings', { fps: parseInt(el.fpsSel.value, 10) }).then(poll);
+  });
+
+  var qTimer = 0;
+  function pushQuality() {
+    var q = parseInt(el.qRange.value, 10);
+    el.qVal.textContent = q + ' ' + qualityHint(q);
+    clearTimeout(qTimer);
+    qTimer = setTimeout(function () {
+      post('/api/settings', { quality: q }).then(function () { dragging = false; poll(); });
+    }, 140);
+  }
+  el.qRange.addEventListener('input', function () { dragging = true; pushQuality(); });
+  el.qRange.addEventListener('change', function () { dragging = true; pushQuality(); });
+
+  el.autoQ.addEventListener('change', function () {
+    post('/api/settings', { auto_quality: el.autoQ.checked }).then(poll);
+  });
+  el.inputOn.addEventListener('change', function () {
+    post('/api/settings', { input: el.inputOn.checked }).then(poll);
+  });
+  el.discOn.addEventListener('change', function () {
+    post('/api/settings', { discovery: el.discOn.checked }).then(function () {
+      toast(el.discOn.checked ? '已开启局域网自动发现' : '已关闭局域网自动发现');
+      poll();
+    });
+  });
+  el.btnExtend.addEventListener('click', function () {
+    if (el.btnExtend.disabled) return;
+    el.btnExtend.disabled = true;
+    el.btnExtend.textContent = '正在准备扩展屏…';
+    toast('正在准备扩展屏，首次会自动安装虚拟显示器驱动，请稍候…');
+    post('/api/display-mode', { mode: 'extend' }).then(function (r) {
+      el.btnExtend.disabled = false;
+      if (r && r.ok) {
+        toast((r.installed ? '已安装虚拟显示器并开启扩展屏' : '已开启扩展屏') +
+              (r.refreshHz ? '（虚拟屏 ' + r.refreshHz + 'Hz）' : '') + '，正在采集扩展屏画面');
+      } else {
+        toast('开启扩展屏失败：' + ((r && r.error) || '未知错误'));
+      }
+      setTimeout(poll, 500);
+    }).catch(function (e) {
+      el.btnExtend.disabled = false;
+      toast('请求失败：' + e);
+      poll();
+    });
+  });
+
+  el.btnUsb.addEventListener('click', function () {
+    el.btnUsb.disabled = true;
+    el.btnUsb.textContent = '正在检测设备…';
+    el.usbMsg.textContent = '正在执行 adb reverse …';
+    el.usbMsg.className = 'usbmsg warn';
+    post('/api/usb', {})
+      .then(function (res) {
+        el.btnUsb.disabled = false;
+        el.btnUsb.textContent = res.ok ? '重新建立 USB 隧道' : '建立 USB 隧道';
+        qrKey = '';
+        poll();
+      })
+      .catch(function (e) {
+        el.btnUsb.disabled = false;
+        el.btnUsb.textContent = '建立 USB 隧道';
+        el.usbMsg.textContent = '请求失败：' + e;
+        el.usbMsg.className = 'usbmsg err';
+      });
+  });
+
+  poll();
+  setInterval(poll, 700);
+})();

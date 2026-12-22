@@ -1,0 +1,302 @@
+# 老张的屏幕拓展工具 — 把手机 / 平板变成电脑的无线副屏 / 扩展屏
+
+一套完整可运行的「手机当副屏 / 扩展屏」软件：**电脑端服务 + 网页端（PWA）+ Android 原生 App + iOS 原生 App**，
+支持 **WiFi 局域网、扫二维码、USB 有线** 三种连接方式、**同网自动发现免扫码**，支持 **触控 / 键盘反向控制电脑**，
+并内置虚拟显示器驱动，可把平板变成 Windows 真正的**独立扩展屏（第二桌面）**。
+
+![电脑端桌面窗口](docs/screenshots/gui.png)
+
+<p><img src="docs/screenshots/panel.png" width="720" alt="网页控制台"></p>
+
+> 原名 SecondScreen / 副屏；协议标识（`app: second-screen`、mDNS `_secondscreen._tcp`）与本机数据目录 `%LOCALAPPDATA%\SecondScreen` 保持不变，以兼容旧版 App 和已保存的偏好。
+
+```
+┌──────────────── 电脑端 (Windows / macOS / Linux) ────────────────┐
+│  mss 抓屏 ──> JPEG(自适应画质) ──> WebSocket 二进制帧             │
+│  输入注入线程 <── JSON 触控/键盘事件 (SendInput)                  │
+│  HTTP: / (手机端页面)  /panel (电脑端控制台)  /qr.png  /ws        │
+│  adb reverse: 手机 127.0.0.1:9471 ──USB线──> 电脑 9471          │
+└───────────────────────────────────────────────────────────────┘
+            ▲ WiFi 局域网 / 扫码              ▲ USB 数据线(adb reverse)
+   ┌────────┴────────┐              ┌─────────┴──────────┐
+   │ 手机浏览器 / PWA │              │ Android App (Kotlin)│
+   │ Android & iOS   │              │ iOS App (Swift)     │
+   └─────────────────┘              └────────────────────┘
+```
+
+---
+
+## 一、目录结构
+
+```
+laozhang-screen-extension/
+├─ 启动电脑端.bat            Windows 一键启动（优先启动 exe）
+├─ build_exe.bat             重新打包电脑端 exe（PyInstaller）
+├─ start_pc.sh               macOS / Linux 启动脚本
+├─ dist/                     编译成品
+│  ├─ 老张的屏幕拓展工具.exe
+│  │                                   电脑端桌面程序（单文件 v1.3.0，内嵌 adb + 虚拟显示器驱动）
+│  ├─ 老张的屏幕拓展工具-1.3.0-release.apk  Android App（Release 签名，最新）
+│  └─ 老张的屏幕拓展工具-1.3.0-debug.apk    Android App（Debug）
+├─ pc/                       电脑端（Python）
+│  ├─ app.py                 桌面程序入口（GUI + 服务一体，打包入口）
+│  ├─ server.py              HTTP + WebSocket 服务、协议、输入事件分发
+│  ├─ gui.py                 tkinter 原生界面（二维码/设置/USB/状态）
+│  ├─ assets/icon.ico        应用图标
+│  ├─ version_info.txt       exe 版本信息
+│  ├─ requirements.txt       aiohttp / mss / Pillow / qrcode / zeroconf
+│  ├─ drivers/vdd/           虚拟显示器驱动（MttVDD.inf/.dll/.cat + vdd_settings.xml）
+│  ├─ core/
+│  │  ├─ capture.py          抓屏 + 缩放 + JPEG 编码（双线程流水线，可选 DXGI）
+│  │  ├─ injector.py         SendInput 鼠标/键盘注入（ctypes 零依赖）
+│  │  ├─ discovery.py        UDP 9472 广播 + mDNS 发布（同网自动发现）
+│  │  ├─ vdisplay.py         虚拟显示器（扩展屏）安装/切换/刷新率
+│  │  ├─ adb_bridge.py       adb reverse USB 隧道（优先用 exe 内嵌 adb）
+│  │  └─ netutil.py          局域网 IP、端口、二维码
+│  └─ web/
+│     ├─ index.html / app.js / style.css / manifest / icon  手机端 PWA
+│     └─ panel.html / panel.js                             电脑端网页控制台
+├─ android/                  Android 原生工程（Kotlin，Gradle）
+├─ ios/                      iOS 原生工程（Swift，XcodeGen project.yml）
+├─ docs/screenshots/        电脑端窗口 / 网页控制台截图
+└─ tests/
+   ├─ smoke_test.py          端到端测试（真实起服务 + WS 收帧 + 注入）
+   ├─ extended_test.py       扩展屏（虚拟显示器）端到端测试
+   ├─ exe_110_test.py        打包后 exe 端到端验收
+   ├─ cdp_shot.py            Edge/Chrome 无头 + CDP 截图验证 UI
+   └─ win_shot.py            截取桌面窗口（自测 GUI 用）
+```
+
+## 二、电脑端启动（60 秒）
+
+**Windows 推荐：双击 `启动电脑端.bat`，或直接双击 `dist\老张的屏幕拓展工具.exe`。** 免装 Python、免联网，弹出原生桌面窗口。
+
+桌面窗口包含：
+
+- **左侧**：手机扫码二维码（300px，可点地址复制）、当前 WiFi 地址与口令、网络地址下拉切换、**同一局域网自动发现并连接（免扫码）**复选框、**USB 有线连接区块**（一键「建立 USB 隧道」，成功后自动弹出 USB 专用二维码小窗）。
+- **右侧**：采集屏幕（带「主屏/扩展屏」标记）、输出宽度、帧率（默认「自动（跟随设备上限）」）、画质滑块、自动画质、允许反向控制，以及「切为扩展模式 / 打开显示设置」入口，实时生效；下方实时状态（在线设备 / 采集帧率 / 目标帧率 / 画面尺寸 / 编码耗时 / 发送帧率）。
+- **启动时**自动用内嵌 adb 检测已授权的 USB 设备：有设备则自动建立 `adb reverse` 并弹出 USB 二维码，没有则显示提示，不影响 WiFi。
+- 关闭窗口即停止推流、释放端口、清理 USB 隧道并退出。
+
+> 首次运行 Windows 防火墙会弹窗（显示「老张的屏幕拓展工具」），请点 **允许**，否则手机连不上电脑。
+> 首次运行如出现 SmartScreen 提示（exe 未购买代码签名），点「更多信息 → 仍要运行」。
+> 运行日志在 `%LOCALAPPDATA%\SecondScreen\app.log`。
+
+**源码 / macOS / Linux 启动：**
+
+```bash
+cd pc
+pip install -r requirements.txt
+python app.py          # 需要带 tkinter 的 Python（本机用 py -3.14 app.py）
+# 或纯命令行 + 浏览器控制台（不依赖 tkinter）：
+python server.py --open-panel
+```
+
+常用参数（exe 与源码通用）：
+
+```bash
+老张的屏幕拓展工具.exe --port 9471 --token ABC123 --fps 30 --quality 70
+# --no-usb 启动时不自动检测 USB；--token 固定口令；--port 0=自动选空闲端口
+```
+
+> 仓库还保留网页版本机控制台 `http://127.0.0.1:9471/panel?token=XXXXXX`（与桌面窗口功能一致，通过 `server.py --open-panel` 使用；桌面 exe 已内置窗口，无需浏览器）。
+
+## 三、手机端使用
+
+### 方式 A：网页端 / PWA（推荐，Android + iOS 都能直接用，零安装）
+
+1. 手机相机 / 微信扫一扫 **电脑控制台上的二维码** → 浏览器打开 `http://电脑IP:9471/?token=XXXXXX`（口令已带在链接里，自动连接）。
+2. 横屏即用。Android Chrome 菜单「添加到主屏幕」、iOS Safari 分享「添加到主屏幕」后，就像独立 App 一样全屏运行。
+3. 支持：单指=左键（点按/拖动）、长按 0.55s=右键、双指=滚轮、工具栏 `键盘/右键/Ctrl/Alt/Shift/Esc/Tab/Enter`、中文输入法（只发送上屏文字，拼音不会漏进电脑）。
+
+> 手机与电脑必须同一局域网。连不上时先检查电脑防火墙，再确认用的是控制台「网络地址」里那个 IP（多网卡/VPN 时换一个试试）。
+
+### 方式 B：Android 原生 App（Kotlin）— 已编译，可直接安装
+
+**已编译好的安装包（本机实测构建）：**
+
+- `dist/老张的屏幕拓展工具-1.3.0-release.apk`（Release 签名版，推荐）
+- `dist/老张的屏幕拓展工具-1.3.0-debug.apk`（Debug 版，带调试信息）
+
+安装：`adb install -r dist/老张的屏幕拓展工具-1.3.0-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
+
+自己重新编译（本机已验证通过）：
+
+```bash
+cd android
+./gradlew assembleDebug      # 或 ./gradlew assembleRelease
+# 环境：JDK 17+（本机 JDK 21）、Android SDK 34（platforms;android-34、build-tools;34.0.0）
+# local.properties 里的 sdk.dir 指向本机 SDK，换机器时改成自己的路径或用 ANDROID_HOME
+```
+
+Release 签名信息：keystore 在 `android/keystore/release.keystore`，别名 `secondscreen`，store/key 口令均为 `secondscreen123`；
+重新签名可用 `apksigner sign --ks android/keystore/release.keystore ...`（正式发布请换成自己的密钥）。
+
+功能与网页端一致，另外：
+
+- 工具栏「连接」→ 可**扫码**（ZXing）或手输地址+口令；
+- App 内置同样的协议：`ws://host:port/ws?token=...`；
+- 退出后台/断线后可点「连接」重连，上次的地址与口令会记住。
+
+### 方式 C：iOS 原生 App（Swift）— 需 macOS / Xcode 编译
+
+iOS 二进制必须由苹果的 Xcode + iOS SDK 链接生成，Windows 无法产出 `.app/.ipa`（这是平台限制，不是代码问题）。
+本机已用 Swift 6.4.4 编译器对 `ios/SecondScreen/*.swift` 全部 7 个文件做了 `swiftc -parse` 语法校验，0 错误。
+
+在 Mac 上编译（任选一种）：
+
+```bash
+# A. 一条命令：生成工程 + 编模拟器版（无需签名）
+cd ios && chmod +x build_ios.sh && ./build_ios.sh --sim-only
+# 编真机版（Bundle ID 如冲突改成自己的，TEAM_ID 为 Apple 开发者团队 ID）
+TEAM_ID=你的TeamID ./build_ios.sh
+
+# B. 手动
+brew install xcodegen
+cd ios && xcodegen generate
+open SecondScreen.xcodeproj   # 选模拟器或真机 Run；真机需在 Signing 选自己的账号
+```
+
+没有 Mac：把仓库推到 GitHub，`.github/workflows/ios-build.yml` 会在 `macos-14` 上自动编译并产出未签名
+`SecondScreen-unsigned.ipa`（在 Actions → 对应运行 → Artifacts 下载），用爱思助手 / Sideloadly / AltStore 重签即可装真机。
+
+App 支持扫码（AVFoundation）与手输地址；注意 iOS 真机需在 `Signing` 里选自己的开发者账号。
+不想折腾签名的话，直接用 **方式 A（Safari PWA）** 体验完全一样。
+
+### 三种连接方式对照
+
+| 方式 | 适用 | 步骤 | 地址 |
+|---|---|---|---|
+| WiFi / 扫码 | Android、iOS | 手机与电脑同一 WiFi，扫二维码 | `http://电脑IP:9471/?token=...` |
+| USB 有线（Android） | Android | 手机开「开发者选项 → USB 调试」，数据线插电脑，手机点“允许”，在控制台点 **建立 USB 隧道**，再扫弹出的 **USB 二维码** | `http://127.0.0.1:9471/?token=...` |
+| USB 有线（iPhone） | iOS | 用数据线连接并在 iPhone 上开启 **个人热点**（弹窗选“仅USB”），Windows 会出现一个 USB 网卡，控制台「网络地址」里会多出该 IP，选中后重新扫码 | `http://新IP:9471/?token=...` |
+
+USB 有线（Android）说明：电脑端调用 `adb reverse tcp:9471 tcp:9471`，把手机本机的 `127.0.0.1:9471` 通过线缆转发到电脑的 9471 端口，所以不依赖 WiFi、延迟更稳。
+需要电脑上有 `adb`（Android SDK platform-tools，或 `pip install adb` 后不包含二进制；推荐装 SDK platform-tools）。没有 adb 时控制台会明确提示，不影响 WiFi 使用。
+
+## 四、触控手势与反向控制
+
+| 手机操作 | 电脑效果 |
+|---|---|
+| 单指按下/移动/抬起 | 鼠标左键按下 / 拖动 / 松开（点一下就是单击） |
+| 长按 0.55 秒不动 | 右键单击（带轻微震动反馈） |
+| 双指上下滑动 | 鼠标滚轮（每 26dp 一格，单次最多 6 格） |
+| 工具栏「右键」 | 在最后触点位置右键单击 |
+| 工具栏「键盘」 | 呼出输入法：英文/数字直发，中文等输入法只发上屏文字；退格、回车、Tab、Esc 生效 |
+| Ctrl / Alt / Shift 按钮 | 粘滞键：按一下保持按下，再按一下松开（断开连接自动释放） |
+| 控制台取消勾选「允许手机触控」 | 只投屏，不接收任何反向控制 |
+
+注入实现：Windows 用 `ctypes` 直接调 `SendInput`（`KEYEVENTF_UNICODE` 发文字，绝对坐标支持多屏/DPI），实测指针定位误差 ≤1px。
+
+## 五、画质与性能
+
+控制台（或 `--fps/--quality/--width`）可实时调整，无需重连：
+
+- **输出宽度** 854 / 1024 / **1280 推荐** / 1600 / 1920 / 2560（按比例，整数倍缩放自动走 `Image.reduce`，最快）
+- **帧率** **自动（跟随设备上限，默认）** / 30 / 45 / 60 / 90 / 120 / 144：选「自动」时 `fps=0`，目标帧率 = min(电脑屏幕刷新率, 接入设备上报的 `maxFps`)，无设备连接时按电脑屏幕刷新率跑
+- **画质** 20–95（默认 70，1280×720 约 95KB/帧、30fps ≈ 2.8MB/s）
+- **自动画质**：发送队列积压或流水线丢帧时自动压低画质 1.5 秒保帧率，稳定后缓慢恢复
+- **采集后端**：默认 `mss`（GDI）；若装了 `dxcam`（`pip install dxcam`）会自动改用 DXGI Desktop Duplication，帧率更高
+- 流水线：抓屏线程 + 编码线程解耦，单槽位只保留最新帧，**编码/网络跟不上时丢弃旧帧，延迟不累积**
+
+本机（1920×1080 虚拟机，纯 CPU 软件渲染）实测：`mss` 抓屏 ~20ms，1280×720 BOX 缩放+JPEG ~10ms，流水线稳定 **30fps**；960×540 编码仅 ~3ms。
+
+## 六、通信协议（自描述，便于二次开发）
+
+- `GET /`：手机端页面；`GET /panel`：电脑端控制台；`GET /qr.png?ip=..|?usb=1`：二维码 PNG；`GET /status`：JSON 状态
+- `POST /api/settings`：`{monitor,width,fps,quality,auto_quality,input,ip,discovery,auto_pair}`（`fps=0` 为自动）
+- `POST /api/display-mode`：`{mode: "extend"|"clone"|"internal"|"external"}`。`extend` 会自动保证虚拟显示器可用（未安装时自动装驱动）、切扩展并**自动把采集源切到扩展屏**，返回 `{ok,installed,refreshHz,selectedMonitor,extendedIndex,monitors,params}`；其他模式若当前采的是非主屏则自动回主屏
+- `POST /api/usb`：执行 `adb reverse` 并返回结果
+- `GET /ws?token=XXXXXX`（token 错误返回 403）：
+  - 服务器 → 客户端：**二进制帧 = 单张 JPEG**；文本帧 `{"t":"meta","w":1280,"h":720,"input":true}`、`{"t":"pong","ts":...}`
+  - 客户端 → 服务器（文本 JSON）：
+    - `{"t":"m","a":"down|move|up|click|wheel|hwheel","x":0..1,"y":0..1,"b":"left|right|middle","d":滚轮格数}`
+    - `{"t":"k","a":"tap|down|up","k":"enter|esc|tab|backspace|ctrl..."}`
+    - `{"t":"text","text":"上屏文字"}`、`{"t":"mod","name":"ctrl","down":true}`、`{"t":"hot","k":"c","mods":["ctrl"]}`、`{"t":"release"}`
+    - `{"t":"hello","maxFps":120,"device":"OPPO Pad","screenW":..,"screenH":..}` → 上报设备刷新率上限，服务器回 `{"t":"hello","ok":true,"fps":<目标>,"displayHz":165}`
+    - `{"t":"ping","ts":毫秒}` → 服务器回 `pong` 用来算往返延迟
+- 自动发现：UDP 9472 广播 `{"app":"second-screen","t":"discover"}` → 电脑应答 `{"t":"announce","port":9471,"ips":[..],"pair":true,"token":"..","name":"..","ver":"1.3.0"}`；同时以 mDNS 服务类型 `_secondscreen._tcp.local.` 发布（TXT: port/ver/pair/token）
+
+## 七、测试与验证
+
+```bash
+# 1) 端到端：真实启动 server.py，HTTP/静态资源/鉴权/收帧/注入/ping 全链路
+python tests/smoke_test.py
+
+# 2) 用本机 Edge/Chrome 无头 + CDP 真实打开页面（需服务端在 9480 端口、口令 WEBTST）
+python pc/server.py --no-gui --no-usb --port 9480 --token WEBTST
+python tests/cdp_shot.py 9480 WEBTST tests/web_shot.png 844 390      # 手机端页面
+python tests/cdp_shot.py 9480 WEBTST tests/panel_shot.png 1280 900 panel  # 电脑端控制台
+```
+
+本次交付的实测结果：`smoke_test.py` **13/13 通过**（30fps、JPEG 可解码、403 鉴权、路径穿越拦截等）；
+无头浏览器实测手机端 `已连接 / 30fps / 2ms`、画面非黑像素 98.8%；控制台二维码、设置、USB 提示均正常；
+SendInput 鼠标移动实测误差 ≤1px。
+
+**1.0.0 桌面 exe 实测（旧版 `SecondScreen.exe`，31,654,355 字节，SHA-256 `f940bf43…99f4d`）：**
+
+- 冷启动（单文件解包）约 3–5 秒，本次实测 2.86 秒内 HTTP/WS 服务就绪；窗口 940×716 居中、自绘图标、全部控件可见。
+- 运行中 `/status`、`/qr.png`、`/`、`/panel`、`/static/*` 全部 200；错误口令 WS 返回 403；正确口令收到 `meta` + 1280×720 JPEG 帧（Pillow 可解码）、ping/pong 正常；连接期间在线数 1、断开归 0。
+- 内嵌 adb 自动检测到真机（OPPO Pad Air2）并成功建立 `adb reverse tcp:9486 tcp:9486`，自动弹出 USB 二维码窗口；关闭窗口后 0.26 秒端口释放、弹窗关闭、`adb reverse --list` 清空。
+- 源码回退（`py -3.14 pc/app.py`）同样通过；`tests/smoke_test.py` 13/13 回归通过。
+
+**1.1.0 桌面 exe 实测（旧版 `SecondScreen.exe`，32,700,885 字节，SHA-256 `1e82b92d…7c001e`）：**
+
+- 新增 `tests/exe_110_test.py` **23/23 通过**：`/status` 返回 `version=1.1.0 / displayHz=165 / target_fps=165 自动`；UDP 9472 `discover → announce`（port/token/name/ver 齐全）；mDNS 浏览到 `DESKTOP-69PU2VK-9491._secondscreen._tcp.local.`（TXT 含 port/ver/pair/token，说明 zeroconf 已打进 exe）；WS `hello(maxFps=60)` 回 `fps:60` 且 `/status` 立刻显示 `clientCap=60,target=60`，`hello(maxFps=144)` → `min(165,144)=144`，断开后回 165；固定 36fps → `target=36 自动=false`，改回 0 → 165；关闭发现后 UDP 无应答、重开恢复；`/api/display-mode` 非法参数 400；`/`、`/panel`、`/qr.png` 均 200。
+- 修复：`Zeroconf().register_service()` 阻塞 ~1.7s+ 曾拖慢 exe 启动（采集器晚于 HTTP 就绪，导致首个 `hello` 得到 `fps:0`），已改为后台线程异步发布 mDNS；`target_fps/auto_fps` 统计改为设置变更时立即同步，无客户端时也准确。
+
+## 八、常见问题
+
+| 现象 | 处理 |
+|---|---|
+| 手机扫码后一直“连接中/重连” | 电脑防火墙未放行 Python；或手机与电脑不在同一网段（访客 WiFi/AP 隔离）；或选错 IP（控制台换一个网络地址重扫） |
+| 提示口令错误 | 控制台右上角的口令在每次重启后会变（除非 `--token` 固定），重新扫最新二维码即可 |
+| 点「建立 USB 隧道」提示未找到 adb | 安装 Android SDK platform-tools 并把 `adb.exe` 所在目录加入 PATH；手机需开启 USB 调试并点“允许” |
+| iPhone 有线连不上 | iOS 不支持 adb reverse：用「USB 个人热点」方式，选控制台里新出现的 USB 网卡 IP |
+| 控制台打不开 / 没弹窗 | 直接访问 `http://127.0.0.1:9471/panel?token=口令`（口令见命令行输出） |
+| 画面卡顿 | 降低输出宽度或画质；保持“自动画质”开启；装 `dxcam` 启用 DXGI 采集 |
+| macOS/Linux 反向控制无效 | 输入注入默认只完整实现 Windows；其他系统 `pip install pynput` 可启用降级注入 |
+
+## 九、已知边界
+
+- 视频编码用 JPEG 帧而非 H.264/WebRTC：实现简单、跨端一致、延迟低，但同画质下带宽高于 H.264（30fps 720p 约 3MB/s，5GHz WiFi 足够）。
+- 电脑端桌面 exe 由 PyInstaller 单文件打包（Python 3.14 + tkinter，内含 aiohttp/mss/Pillow/qrcode/web 资源/图标/adb 三件套）；
+  未做代码签名，首次运行可能触发 SmartScreen，属正常现象；重新打包运行 `build_exe.bat` 即可（产物覆盖 `dist\老张的屏幕拓展工具.exe`）。
+  源码运行时需要带 tkinter 的 Python（本机为 `py -3.14`）；主环境 `python`（3.13）无 tkinter，走网页版控制台。
+- 原生窗口的入口位于 `pc/app.py`（GUI + 服务一体），`pc/server.py --no-gui` 仍可作纯服务端使用。
+- Android 原生工程已在本机实际编译通过（Gradle 8.7 + AGP 8.5.2 + Kotlin 1.9.24 + JDK 21 + compileSdk 34）：
+  `assembleDebug`、`assembleRelease`、`lintVitalRelease` 均成功，APK 已通过 `apksigner verify`（v2/v3）与 `aapt2 dump badging` 校验；
+  仅在未插真机的情况下未做真机安装运行验证。
+- iOS 原生工程受平台限制无法在 Windows 上链接：本机仅完成 Swift 6.4.4 `-parse` 语法校验（0 错误）与人工 API 审查；
+  需在 macOS 用 `ios/build_ios.sh` / Xcode 编译，或推送 GitHub 用内置 Actions 产出未签名 ipa。协议层与网页端完全一致。
+- 未实现音频转发、剪贴板双向同步。虚拟显示器驱动已内置（见第十一节）：点「一键开启扩展屏」即可自动安装并切为扩展桌面，无需另装 IddSampleDriver / Spacedesk。
+
+## 十、1.1.0 新增功能
+
+1. **扩展屏**：新增 `/api/display-mode` 与界面入口（控制台「切为扩展模式」+「打开显示设置」，桌面窗口同理）。系统有第二块显示器（外接屏或虚拟显示器驱动）时，切到扩展模式后在「采集屏幕」里选择带「扩展屏」后缀的显示器即可；单屏机器会给出明确提示并保持镜像。
+2. **自动帧率**：`--fps 0`（默认）与界面「自动（跟随设备上限）」。电脑端用 `EnumDisplaySettingsW` 读主屏刷新率（本机 165Hz），客户端通过 `hello.maxFps` 上报设备刷新率（Android `Display.Mode` 最高刷新率并 `preferredDisplayModeId` 切换、iOS `UIScreen.main.maximumFramesPerSecond`、网页 rAF 采样估算），目标帧率取两者较小值；设备断开后自动回到屏幕刷新率。
+3. **同一局域网自动发现**：电脑端同时开 UDP 9472 应答/广播与 mDNS `_secondscreen._tcp`（需 `zeroconf`，未安装时 mDNS 自动跳过）；Android `DiscoveryManager`、iOS `LANDiscovery`（Bonjour）以及网页端都会自动搜索，发现后一键免扫码连接（电脑端「同一局域网自动发现并连接（免扫码）」可关闭，`--no-discovery` 亦可）。控制台/桌面窗口都会显示发现开关与状态。
+
+## 十一、1.2.0：平板当真正的扩展屏（独立第二桌面）
+
+1.1.0 只能镜像是因为 Windows 的“扩展桌面”必须有第二块显示器。1.2.0 内置开源虚拟显示器驱动 **Virtual Display Driver（VDD by MTT，`pc/drivers/vdd/`）**，点一次按钮即可把平板变成真正的扩展屏：
+
+- **一键开启**：桌面窗口点「一键开启扩展屏」（单屏时显示）/「切为扩展模式」，或控制台点同名按钮。流程：检测虚拟显示器 → 没有则自动安装驱动（SetupAPI 安装到 `C://VirtualDisplayDriver`，需管理员）→ `DisplaySwitch /extend` → 等第二桌面出现 → **自动把采集源切到扩展屏** → 把虚拟屏刷新率提到 120Hz（支持 1920×1080 / 2560×1440 / 3840×2160 各档）→ 触控注入坐标同步切到扩展屏区域。
+- **效果**：平板连上后看到的是从主屏向右延伸出的独立第二桌面（本机布局 1920×1080 主屏 + 1920×1080 虚拟扩展屏 = 3840×1080），不再是复制主屏；把窗口拖到平板那块屏，或用 `Win+Shift+←/→` 把窗口移过去；`Win+P` 可随时切回复制/扩展。
+- **记住选择**：`%LOCALAPPDATA%\SecondScreen\prefs.json` 保存上次选的显示器 `unique_id`，重启后自动沿用扩展屏；无偏好时如果系统已经是扩展状态，默认采集扩展屏。
+- **自动帧率**：读的是**被采集那块屏**的刷新率（主屏 165Hz / 虚拟扩展屏 120Hz），与设备 `hello.maxFps` 取小；虚拟屏 120Hz 时 120Hz 平板跑 120fps、60Hz 平板自动降到 60fps。
+- **无管理员权限**或驱动被禁用时会给出明确提示，不影响扫码/镜像使用。
+- 重新安装/卸载：驱动文件在 `C://VirtualDisplayDriver`，设备管理器「显示适配器」里的 **Virtual Display Driver** 可停用/卸载；虚拟屏分辨率/刷新率/数量改 `vdd_settings.xml` 后重启设备生效。
+
+### 1.2.0 测试结果
+
+- `tests/extended_test.py`（新建）**20/20 通过**：clone→extend 切换、扩展屏索引与 `virtual` 标记、自动切采集源、虚拟屏 120Hz、`hello` 回报 `displayHz=120 / fps=120`、`target_fps=120`、**像素级验证画面来自扩展桌面**（扩展屏放绿窗→帧内对应像素为绿；主屏放红窗→扩展屏帧内无红）、重启沿用扩展屏、clone 自动回主屏；并从零验证了 `install_vdd()` 自动装驱动（约 3 秒完成安装+扩展+120Hz）。
+- `tests/exe_110_test.py`（1.2.0 exe）**23/23 通过**；`tests/smoke_test.py` 13/13 通过。
+- 截图：`docs/screenshots/gui.png`（桌面窗口显示「屏幕 2 · 扩展屏 · 虚拟显示器」、提示「扩展屏已启用（虚拟显示器）→ 平板显示独立第二桌面」）、`docs/screenshots/panel.png`（控制台同款提示）。
+
+## 十二、1.3.0：改名为「老张的屏幕拓展工具」并开源到 GitHub
+
+- 软件整体更名为 **老张的屏幕拓展工具**：桌面窗口标题与 exe 文件名、网页端/控制台标题、Android 应用名（`strings.xml`）、iOS 显示名（`CFBundleDisplayName`）、版本信息资源、启动脚本与日志前缀（`[屏幕拓展]`）全部更新，版本号统一为 1.3.0。
+- 保持兼容：WebSocket 协议、局域网发现报文里的 `app: "second-screen"`、mDNS 服务类型 `_secondscreen._tcp`、包名 `com.secondscreen`、本机数据目录 `%LOCALAPPDATA%\SecondScreen` 均未改，因此已装的旧版 Android App 仍可连接新版电脑端，已保存的扩展屏偏好也继续有效。
+- 仓库地址：<https://github.com/555ddd-pixel/laozhang-screen-extension>（GitHub Actions `ios-build.yml` 可在 macOS 上自动构建未签名 ipa）。
+- 1.3.0 实测：`tests/exe_110_test.py` **23/23 通过**（新 exe 名、`version=1.3.0`、UDP/mDNS 发现、自动帧率 120Hz、发现开关、display-mode 校验）；`tests/extended_test.py` **20/20 通过**；`tests/smoke_test.py` **13/13 通过**；Android Release APK 重新签名（v2+v3），`aapt2 dump badging` 显示 `versionName='1.3.0' versionCode='3' application-label:'老张的屏幕拓展工具'`；桌面窗口与网页控制台截图见 `docs/screenshots/`。

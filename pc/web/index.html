@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,minimum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<title>老张的屏幕拓展工具</title>
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/static/icon.svg">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<div id="stage">
+  <canvas id="screen"></canvas>
+</div>
+
+<!-- 顶部状态胶囊 -->
+<div id="hud" class="hud hidden">
+  <span id="hud-dot" class="dot"></span>
+  <span id="hud-text">连接中</span>
+  <span id="hud-fps" class="dim">-- fps</span>
+  <span id="hud-rtt" class="dim">-- ms</span>
+</div>
+
+<!-- 底部工具栏 -->
+<div id="toolbar" class="toolbar hidden">
+  <button type="button" class="tb" id="btn-kb" title="键盘">键盘</button>
+  <button type="button" class="tb" id="btn-right" title="右键">右键</button>
+  <button type="button" class="tb mod" data-mod="ctrl">Ctrl</button>
+  <button type="button" class="tb mod" data-mod="alt">Alt</button>
+  <button type="button" class="tb mod" data-mod="shift">Shift</button>
+  <button type="button" class="tb mod" data-mod="win">Win</button>
+  <button type="button" class="tb" data-key="esc">Esc</button>
+  <button type="button" class="tb" data-key="tab">Tab</button>
+  <button type="button" class="tb" data-key="enter">Enter</button>
+  <button type="button" class="tb" id="btn-full" title="全屏">全屏</button>
+  <button type="button" class="tb danger" id="btn-disconnect" title="断开">断开</button>
+</div>
+
+<!-- 隐藏输入框：唤起手机软键盘 -->
+<textarea id="kb" class="kb" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" rows="1"></textarea>
+
+<!-- 连接浮层 -->
+<div id="overlay" class="overlay hidden">
+  <div class="card">
+    <div class="logo">老张的屏幕拓展工具</div>
+    <div class="sub" id="overlay-msg">正在连接电脑…</div>
+    <form id="connect-form" class="form hidden" autocomplete="off">
+      <label>连接口令</label>
+      <input id="input-token" type="text" inputmode="text" maxlength="16" placeholder="电脑端显示的 6 位口令" spellcheck="false" autocapitalize="characters">
+      <label>服务器地址（选填）</label>
+      <input id="input-host" type="text" inputmode="url" placeholder="例如 192.168.1.5:9471（留空=当前地址）" spellcheck="false" autocapitalize="off">
+      <button type="submit" id="btn-connect" class="primary">连接</button>
+      <button type="button" id="btn-cancel" class="ghost hidden">取消重连</button>
+    </form>
+    <div class="tip">扫描电脑端二维码可自动填入口令与地址</div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

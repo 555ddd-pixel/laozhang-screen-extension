@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">老张的屏幕拓展工具</string>
+    <string name="connect_title">连接电脑</string>
+    <string name="hint_host">电脑地址，如 192.168.1.5:9471</string>
+    <string name="hint_token">连接口令（6 位）</string>
+    <string name="btn_connect">连接</string>
+    <string name="btn_scan">扫码连接</string>
+    <string name="btn_close">关闭</string>
+</resources>

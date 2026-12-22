@@ -1,0 +1,6 @@
+# 电脑端依赖（Python 3.9+）
+aiohttp>=3.9
+mss>=9.0
+Pillow>=10.0
+qrcode>=7.4
+zeroconf>=0.130   # 可选：mDNS/Bonjour 发布（iOS 自动发现用；未安装时自动退回 UDP 广播）

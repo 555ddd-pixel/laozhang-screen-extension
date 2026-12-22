@@ -1,0 +1,45 @@
+name: Build iOS (unsigned ipa)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-build.yml"
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build (unsigned, device SDK)
+        working-directory: ios
+        run: |
+          xcodebuild -project SecondScreen.xcodeproj \
+            -scheme SecondScreen \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned ipa
+        working-directory: ios
+        run: |
+          mkdir -p build/Payload
+          cp -R build/Build/Products/Release-iphoneos/SecondScreen.app build/Payload/
+          cd build && zip -qry SecondScreen-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SecondScreen-unsigned-ipa
+          path: ios/build/SecondScreen-unsigned.ipa

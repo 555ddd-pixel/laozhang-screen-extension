@@ -1,0 +1,271 @@
+package com.secondscreen
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
+import android.util.AttributeSet
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.hypot
+import kotlin.math.min
+
+/**
+ * 画面渲染 + 触控采集。
+ * - 解码在独立线程，主线程只负责 drawBitmap；解码期间只保留最新一帧（自动丢旧帧降延迟）
+ * - 单指：按下=左键按下，移动=拖动，抬起=松开；长按 520ms = 右键单击
+ * - 双指：滚轮滚动
+ */
+class ScreenView @JvmOverloads constructor(
+    context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    var client: RemoteClient? = null
+    var inputEnabled: Boolean = true
+
+    var statusText: String = ""
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val decoder = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "jpeg-decode").apply { isDaemon = true }
+    }
+    private val latestFrame = AtomicReference<ByteArray?>(null)
+    private val decoding = AtomicBoolean(false)
+
+    @Volatile
+    private var bitmap: Bitmap? = null
+
+    private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val bgPaint = Paint().apply { color = Color.BLACK }
+    private val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#9CA3AF")
+        textAlign = Paint.Align.CENTER
+    }
+
+    /** 画面在 View 中的实际显示矩形（含黑边） */
+    private val dst = RectF()
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val density = resources.displayMetrics.density
+
+    // 触控状态
+    private var leftDown = false
+    private var scrolling = false
+    private var lastX = 0.5f
+    private var lastY = 0.5f
+    private var downX = 0f
+    private var downY = 0f
+    private var moved = false
+    private var longFired = false
+    private var scrollLastY = 0f
+    private var scrollAcc = 0f
+    private var lastMoveSentAt = 0L
+
+    private val longPressRunnable = Runnable {
+        if (leftDown && !moved) {
+            val c = client
+            leftDown = false
+            longFired = true
+            c?.mouse("up", lastX, lastY, "left")
+            c?.mouse("click", lastX, lastY, "right")
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
+
+    // ------------------------------------------------------------ 帧处理
+    /** 任意线程可调用 */
+    fun submitFrame(data: ByteArray) {
+        latestFrame.set(data)
+        if (decoding.compareAndSet(false, true)) {
+            decoder.execute { drainFrames() }
+        }
+    }
+
+    private fun drainFrames() {
+        try {
+            while (true) {
+                val data = latestFrame.getAndSet(null) ?: break
+                val bmp = try {
+                    BitmapFactory.decodeByteArray(data, 0, data.size)
+                } catch (_: Throwable) {
+                    null
+                }
+                if (bmp != null) {
+                    main.post { applyBitmap(bmp) }
+                }
+            }
+        } finally {
+            decoding.set(false)
+            if (latestFrame.get() != null && decoding.compareAndSet(false, true)) {
+                decoder.execute { drainFrames() }
+            }
+        }
+    }
+
+    private fun applyBitmap(bmp: Bitmap) {
+        val old = bitmap
+        bitmap = bmp
+        if (old != null && old !== bmp && !old.isRecycled) {
+            old.recycle()
+        }
+        invalidate()
+    }
+
+    fun shutdown() {
+        main.removeCallbacks(longPressRunnable)
+        decoder.shutdownNow()
+        bitmap?.let { if (!it.isRecycled) it.recycle() }
+        bitmap = null
+    }
+
+    // ------------------------------------------------------------ 绘制
+    override fun onDraw(canvas: Canvas) {
+        val vw = width.toFloat()
+        val vh = height.toFloat()
+        canvas.drawRect(0f, 0f, vw, vh, bgPaint)
+
+        val bmp = bitmap
+        if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {
+            val scale = min(vw / bmp.width, vh / bmp.height)
+            val w = bmp.width * scale
+            val h = bmp.height * scale
+            dst.set((vw - w) / 2f, (vh - h) / 2f, (vw + w) / 2f, (vh + h) / 2f)
+            canvas.drawBitmap(bmp, null, dst, bmpPaint)
+        } else {
+            dst.setEmpty()
+            if (statusText.isNotEmpty()) {
+                statusPaint.textSize = 15f * density
+                val lines = statusText.split("\n")
+                val lh = statusPaint.textSize * 1.5f
+                var y = vh / 2f - lh * (lines.size - 1) / 2f
+                for (line in lines) {
+                    canvas.drawText(line, vw / 2f, y, statusPaint)
+                    y += lh
+                }
+            }
+        }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        invalidate()
+    }
+
+    // ------------------------------------------------------------ 触控
+    fun rightClickAtLast() {
+        client?.mouse("click", lastX, lastY, "right")
+    }
+
+    private fun normX(x: Float): Float {
+        if (dst.width() <= 0f) return 0.5f
+        return ((x - dst.left) / dst.width()).coerceIn(0f, 1f)
+    }
+
+    private fun normY(y: Float): Float {
+        if (dst.height() <= 0f) return 0.5f
+        return ((y - dst.top) / dst.height()).coerceIn(0f, 1f)
+    }
+
+    private fun centroidY(e: MotionEvent): Float {
+        val n = min(e.pointerCount, 2)
+        var s = 0f
+        for (i in 0 until n) s += e.getY(i)
+        return s / n
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val c = client ?: return true
+        if (!inputEnabled || !c.connected) return true
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lastX = normX(event.x)
+                lastY = normY(event.y)
+                downX = event.x
+                downY = event.y
+                moved = false
+                longFired = false
+                scrolling = false
+                leftDown = true
+                c.mouse("down", lastX, lastY, "left")
+                main.removeCallbacks(longPressRunnable)
+                main.postDelayed(longPressRunnable, 520)
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount >= 2) {
+                    main.removeCallbacks(longPressRunnable)
+                    if (leftDown) {
+                        leftDown = false
+                        c.mouse("up", lastX, lastY, "left")
+                    }
+                    scrolling = true
+                    longFired = true
+                    scrollLastY = centroidY(event)
+                    scrollAcc = 0f
+                }
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (scrolling && event.pointerCount >= 2) {
+                    val cy = centroidY(event)
+                    val dy = scrollLastY - cy          // 手指上滑 => 滚轮向上（正值）
+                    scrollLastY = cy
+                    scrollAcc += dy
+                    val step = 26f * density
+                    val n = (scrollAcc / step).toInt()
+                    if (n != 0) {
+                        scrollAcc -= n * step
+                        c.mouse("wheel", lastX, lastY, "left", n.coerceIn(-6, 6).toFloat())
+                    }
+                } else if (event.pointerCount == 1 && leftDown && !longFired) {
+                    if (!moved && hypot(event.x - downX, event.y - downY) > touchSlop) {
+                        moved = true
+                        main.removeCallbacks(longPressRunnable)
+                    }
+                    if (moved) {
+                        val now = System.nanoTime()
+                        lastX = normX(event.x)
+                        lastY = normY(event.y)
+                        if (now - lastMoveSentAt >= 12_000_000L) {   // 约 80Hz 上限
+                            lastMoveSentAt = now
+                            c.mouse("move", lastX, lastY, "left")
+                        }
+                    }
+                }
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                main.removeCallbacks(longPressRunnable)
+                if (leftDown) {
+                    leftDown = false
+                    c.mouse("up", lastX, lastY, "left")
+                }
+                scrolling = false
+                longFired = false
+            }
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+}

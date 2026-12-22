@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# PyInstaller 中间产物（成品在 dist/）
+pc/build/
+pc/dist/
+pc/*.spec
+
+# Android 构建产物
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+android/captures/
+*.iml
+
+# iOS 构建产物
+ios/build/
+ios/DerivedData/
+ios/*.xcodeproj/
+ios/*.xcworkspace/
+
+# 测试运行产物
+tests/*.log
+tests/*.png
+tests/.gh_tok
+tests/fh_dump.txt
+tests/_rename.py
+tests/_patch_*.py
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

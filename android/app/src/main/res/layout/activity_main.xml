@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <com.secondscreen.ScreenView
+        android:id="@+id/screen"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- 顶部状态胶囊 -->
+    <LinearLayout
+        android:id="@+id/hud"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/hud_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="7dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="7dp">
+
+        <View
+            android:id="@+id/hudDot"
+            android:layout_width="8dp"
+            android:layout_height="8dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/dot" />
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="未连接"
+            android:textColor="#E5E7EB"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/stats"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:text=""
+            android:textColor="#9CA3AF"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- 底部工具栏 -->
+    <HorizontalScrollView
+        android:id="@+id/toolbarScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:layout_marginBottom="10dp"
+        android:clipToPadding="false"
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/toolbar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="2dp">
+
+            <TextView
+                android:id="@+id/btnMenu"
+                style="@style/TbBtn"
+                android:text="连接" />
+
+            <TextView
+                android:id="@+id/btnKb"
+                style="@style/TbBtn"
+                android:text="键盘" />
+
+            <TextView
+                android:id="@+id/btnRight"
+                style="@style/TbBtn"
+                android:text="右键" />
+
+            <TextView
+                android:id="@+id/btnCtrl"
+                style="@style/TbBtn"
+                android:tag="ctrl"
+                android:text="Ctrl" />
+
+            <TextView
+                android:id="@+id/btnAlt"
+                style="@style/TbBtn"
+                android:tag="alt"
+                android:text="Alt" />
+
+            <TextView
+                android:id="@+id/btnShift"
+                style="@style/TbBtn"
+                android:tag="shift"
+                android:text="Shift" />
+
+            <TextView
+                android:id="@+id/btnEsc"
+                style="@style/TbBtn"
+                android:text="Esc" />
+
+            <TextView
+                android:id="@+id/btnTab"
+                style="@style/TbBtn"
+                android:text="Tab" />
+
+            <TextView
+                android:id="@+id/btnEnter"
+                style="@style/TbBtn"
+                android:text="Enter" />
+
+            <TextView
+                android:id="@+id/btnDisconnect"
+                style="@style/TbBtn"
+                android:text="断开"
+                android:textColor="#FCA5A5" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- 连接面板 -->
+    <LinearLayout
+        android:id="@+id/connectPanel"
+        android:layout_width="300dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/panel_bg"
+        android:orientation="vertical"
+        android:padding="20dp"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/connect_title"
+            android:textColor="#F3F4F6"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="填电脑端窗口显示的地址和口令，或直接扫电脑上的二维码"
+            android:textColor="#9CA3AF"
+            android:textSize="11sp" />
+
+        <TextView
+            android:id="@+id/btnDiscover"
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/btn_ghost"
+            android:gravity="center"
+            android:text="搜索同一网络中的电脑"
+            android:textColor="#E5E7EB"
+            android:textSize="14sp" />
+
+        <TextView
+            android:id="@+id/discoverStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:lineSpacingExtra="2dp"
+            android:text=""
+            android:textColor="#9CA3AF"
+            android:textSize="11sp" />
+
+        <LinearLayout
+            android:id="@+id/discoverList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <EditText
+            android:id="@+id/editHost"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/input_bg"
+            android:hint="@string/hint_host"
+            android:imeOptions="actionNext"
+            android:inputType="textUri"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:singleLine="true"
+            android:textColor="#F3F4F6"
+            android:textColorHint="#6B7280"
+            android:textSize="15sp" />
+
+        <EditText
+            android:id="@+id/editToken"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/input_bg"
+            android:hint="@string/hint_token"
+            android:imeOptions="actionDone"
+            android:inputType="textCapCharacters|textNoSuggestions"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:singleLine="true"
+            android:textColor="#F3F4F6"
+            android:textColorHint="#6B7280"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/btnConnect"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/btn_primary"
+            android:gravity="center"
+            android:text="@string/btn_connect"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnScan"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/btn_ghost"
+            android:gravity="center"
+            android:text="@string/btn_scan"
+            android:textColor="#E5E7EB"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/btnPanelClose"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:text="@string/btn_close"
+            android:textColor="#9CA3AF"
+            android:textSize="14sp" />
+    </LinearLayout>
+
+    <!-- 隐藏输入框：唤起系统输入法，由 RemoteEditText 拦截已上屏文字 -->
+    <com.secondscreen.RemoteEditText
+        android:id="@+id/kbInput"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:background="@android:color/transparent"
+        android:cursorVisible="false"
+        android:importantForAutofill="no"
+        android:inputType="textNoSuggestions|textMultiLine"
+        android:textColor="@android:color/transparent"
+        android:textSize="16sp" />
+</FrameLayout>
