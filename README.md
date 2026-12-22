@@ -299,4 +299,5 @@ SendInput 鼠标移动实测误差 ≤1px。
 - 软件整体更名为 **老张的屏幕拓展工具**：桌面窗口标题与 exe 文件名、网页端/控制台标题、Android 应用名（`strings.xml`）、iOS 显示名（`CFBundleDisplayName`）、版本信息资源、启动脚本与日志前缀（`[屏幕拓展]`）全部更新，版本号统一为 1.3.0。
 - 保持兼容：WebSocket 协议、局域网发现报文里的 `app: "second-screen"`、mDNS 服务类型 `_secondscreen._tcp`、包名 `com.secondscreen`、本机数据目录 `%LOCALAPPDATA%\SecondScreen` 均未改，因此已装的旧版 Android App 仍可连接新版电脑端，已保存的扩展屏偏好也继续有效。
 - 仓库地址：<https://github.com/555ddd-pixel/laozhang-screen-extension>（GitHub Actions `ios-build.yml` 可在 macOS 上自动构建未签名 ipa）。
+- Release 成品：<https://github.com/555ddd-pixel/laozhang-screen-extension/releases/tag/v1.3.0>（`LaoZhang-Screen-Extension-1.3.0-Windows.exe`、`...-Android-release.apk`、`...-Android-debug.apk`；仓库 `dist/` 内为中文文件名同名文件）。
 - 1.3.0 实测：`tests/exe_110_test.py` **23/23 通过**（新 exe 名、`version=1.3.0`、UDP/mDNS 发现、自动帧率 120Hz、发现开关、display-mode 校验）；`tests/extended_test.py` **20/20 通过**；`tests/smoke_test.py` **13/13 通过**；Android Release APK 重新签名（v2+v3），`aapt2 dump badging` 显示 `versionName='1.3.0' versionCode='3' application-label:'老张的屏幕拓展工具'`；桌面窗口与网页控制台截图见 `docs/screenshots/`。
