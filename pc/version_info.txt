@@ -17,11 +17,11 @@ VSVersionInfo(
         [
           StringStruct('CompanyName', '老张的屏幕拓展工具'),
           StringStruct('FileDescription', '老张的屏幕拓展工具 · 电脑端'),
-          StringStruct('FileVersion', '1.5.0.0'),
+          StringStruct('FileVersion', '1.5.1.0'),
           StringStruct('InternalName', '老张的屏幕拓展工具'),
           StringStruct('OriginalFilename', '老张的屏幕拓展工具.exe'),
           StringStruct('ProductName', '老张的屏幕拓展工具'),
-          StringStruct('ProductVersion', '1.5.0.0')
+          StringStruct('ProductVersion', '1.5.1.0')
         ]
       )
     ]),

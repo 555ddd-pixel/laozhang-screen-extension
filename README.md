@@ -6,11 +6,17 @@
 
 ![电脑端桌面窗口](docs/screenshots/gui.png)
 
-<p><img src="docs/screenshots/panel.png" width="720" alt="网页控制台"></p>
+<p><img src="docs/screenshots/panel.png" width="720" alt="网页控制台（左侧边栏 + 连接手机页）"></p>
+
+<p><img src="docs/screenshots/panel-bg.png" width="720" alt="控制台 · 背景图页"></p>
+
+<p><img src="docs/screenshots/panel-remote.png" width="720" alt="控制台 · 远程访问页"></p>
 
 <p><img src="docs/screenshots/mobile.png" width="720" alt="手机端页面（背景图 + 半透明毛玻璃）"></p>
 
 > 1.4.0 新增：**可换背景图（默认内置背景，可从相册/文件换图，支持 GIF 动图）** + **内容透明化**（整窗不透明，卡片为半透明玻璃层，完整露出背景图）。
+>
+> 1.5.1：控制台与桌面窗口改为**左侧边栏导航**，把「连接手机 / 画面与性能 / 背景图 / 远程访问 / 实时状态」拆成独立页面（不再全堆在一页）。
 >
 > 1.5.0 新增：**断线自动返回连接页**（不再卡在最后一帧远程桌面）+ **外网远程访问**（异地手机/另一台电脑浏览器也能控制本机，支持 Cloudflare 隧道 / 路由器 UPnP）。
 
@@ -41,9 +47,9 @@ laozhang-screen-extension/
 ├─ start_pc.sh               macOS / Linux 启动脚本
 ├─ dist/                     编译成品
 │  ├─ 老张的屏幕拓展工具.exe
-│  │                                   电脑端桌面程序（单文件 v1.5.0，内嵌 adb + 虚拟显示器驱动）
-│  ├─ 老张的屏幕拓展工具-1.5.0-release.apk  Android App（Release 签名，最新）
-│  └─ 老张的屏幕拓展工具-1.5.0-debug.apk    Android App（Debug）
+│  │                                   电脑端桌面程序（单文件 v1.5.1，内嵌 adb + 虚拟显示器驱动）
+│  ├─ 老张的屏幕拓展工具-1.5.1-release.apk  Android App（Release 签名，最新）
+│  └─ 老张的屏幕拓展工具-1.5.1-debug.apk    Android App（Debug）
 ├─ pc/                       电脑端（Python）
 │  ├─ app.py                 桌面程序入口（GUI + 服务一体，打包入口）
 │  ├─ server.py              HTTP + WebSocket 服务、协议、输入事件分发
@@ -121,10 +127,10 @@ python server.py --open-panel
 
 **已编译好的安装包（本机实测构建）：**
 
-- `dist/老张的屏幕拓展工具-1.5.0-release.apk`（Release 签名版，推荐）
-- `dist/老张的屏幕拓展工具-1.5.0-debug.apk`（Debug 版，带调试信息）
+- `dist/老张的屏幕拓展工具-1.5.1-release.apk`（Release 签名版，推荐）
+- `dist/老张的屏幕拓展工具-1.5.1-debug.apk`（Debug 版，带调试信息）
 
-安装：`adb install -r dist/老张的屏幕拓展工具-1.5.0-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
+安装：`adb install -r dist/老张的屏幕拓展工具-1.5.1-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
 
 自己重新编译（本机已验证通过）：
 
@@ -223,7 +229,7 @@ USB 有线（Android）说明：电脑端调用 `adb reverse tcp:9471 tcp:9471`�
     - `{"t":"text","text":"上屏文字"}`、`{"t":"mod","name":"ctrl","down":true}`、`{"t":"hot","k":"c","mods":["ctrl"]}`、`{"t":"release"}`
     - `{"t":"hello","maxFps":120,"device":"OPPO Pad","screenW":..,"screenH":..}` → 上报设备刷新率上限，服务器回 `{"t":"hello","ok":true,"fps":<目标>,"displayHz":165}`
     - `{"t":"ping","ts":毫秒}` → 服务器回 `pong` 用来算往返延迟
-- 自动发现：UDP 9472 广播 `{"app":"second-screen","t":"discover"}` → 电脑应答 `{"t":"announce","port":9471,"ips":[..],"pair":true,"token":"..","name":"..","ver":"1.5.0"}`；同时以 mDNS 服务类型 `_secondscreen._tcp.local.` 发布（TXT: port/ver/pair/token）
+- 自动发现：UDP 9472 广播 `{"app":"second-screen","t":"discover"}` → 电脑应答 `{"t":"announce","port":9471,"ips":[..],"pair":true,"token":"..","name":"..","ver":"1.5.1"}`；同时以 mDNS 服务类型 `_secondscreen._tcp.local.` 发布（TXT: port/ver/pair/token）
 
 ## 七、测试与验证
 
@@ -351,3 +357,30 @@ SendInput 鼠标移动实测误差 ≤1px。
 - `tests/exe_110_test.py`（1.5.0 exe）**34/34 通过**（新增 4 项远程访问状态/非法参数检查）；`tests/extended_test.py` **20/20**；`tests/smoke_test.py` **13/13**。
 - Android：`assembleDebug`、`assembleRelease`、`lintVitalRelease` 成功，Release APK 已重签（v2+v3），`aapt2 dump badging` 显示 `versionName='1.5.0' versionCode='5'`；iOS 改动（`clearFrame`）未在 Windows 编译，需 macOS 验证。
 - 交付成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.0-release.apk`、`dist/老张的屏幕拓展工具-1.5.0-debug.apk`。
+
+
+## 十五、1.5.1：左侧边栏，把功能分开
+
+### 1. 网页控制台 `/panel`：左侧边栏 + 独立功能页
+原来扫码连接、USB 隧道、背景图、远程访问和设置全部堆在长页面里，现在拆成左侧边栏导航，各功能互不干扰：
+- **连接手机**：局域网扫码二维码、网络地址切换、USB 有线连接（adb reverse 隧道 + USB 二维码）
+- **画面与性能**：采集屏幕 / 扩展屏、输出宽度、帧率、画质滑块、自动画质、触控反向、局域网自动发现
+- **背景图**：当前背景预览条 + 更换背景图（支持 GIF 动图）/ 恢复默认 + 当前状态
+- **远程访问**：外网接入方式、开启/关闭、远程地址（点击复制）+ 二维码 + 状态提示
+- **实时状态**：在线设备、采集帧率、目标帧率、画面尺寸、编码耗时、采集后端
+- 细节：当前页写入 URL hash（`#link` `#display` `#bg` `#remote` `#stats`），刷新后保留、可直接收藏某一页；浏览器标题带当前页名；窄屏（<860px）边栏自动变为顶部横向可滑动标签；控制台轮询/操作逻辑保持不变，所有 id 原样保留。
+- 截图：`docs/screenshots/panel.png`（连接手机）、`panel-bg.png`（背景图）、`panel-remote.png`（远程访问）。
+
+### 2. 桌面窗口 `pc/gui.py`：左侧功能边栏
+顶栏原本一排「更换背景图 / 恢复默认 / 内容透明 / 远程访问」全部收进左侧竖向边栏（玻璃按钮）：
+- 窗口默认 `1120×720`（最小 1100×690），内容整体右移给边栏让位，背景图仍整窗铺满；
+- 「恢复默认背景」仅在自定义背景时显示（隐藏时按钮底不绘制、不可点）；
+- 点击整块按钮区域即可打开对应弹窗（更换背景图文件选择、内容透明滑块、远程访问），鼠标悬停显示手形光标；
+- 截图：`docs/screenshots/gui.png`。
+
+### 3. 1.5.1 实测
+- 无头 Edge 逐项点击控制台边栏：5 个页面切换 / hash 直达 / 标题更新 / 背景预览与状态正常，无 JS 报错；
+- 桌面窗口截图 + 真实鼠标点击：内容透明弹窗、远程访问弹窗、更换背景图文件对话框均可由侧边栏打开并正常关闭；
+- 回归：`tests/smoke_test.py` **13/13**、`tests/extended_test.py` **20/20**、`tests/wan_test.py` **22/22**、`tests/exe_110_test.py`（1.5.1 exe）**34/34** 全部通过；
+- Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 已重签（v2+v3 校验通过），`versionName='1.5.1' versionCode='6'`；iOS 工程版本同步为 1.5.1（build 6，Windows 未编译）；
+- 交付成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.1-release.apk`、`dist/老张的屏幕拓展工具-1.5.1-debug.apk`。

@@ -9,7 +9,7 @@ import time
 
 ADB = r"C:\Users\Administrator\AndroidDev\sdk\platform-tools\adb.exe"
 SERIAL = "IN7XPJFA4TPFJF6H"
-APK = r"C:\Users\Administrator\WorkBuddy\2026-12-22-14-30-04\second-screen\dist\老张的屏幕拓展工具-1.5.0-release.apk"
+APK = r"C:\Users\Administrator\WorkBuddy\2026-12-22-14-30-04\second-screen\dist\老张的屏幕拓展工具-1.5.1-release.apk"
 PKG = "com.secondscreen"
 ACT = "com.secondscreen/.MainActivity"
 SHOT = r"C:\Users\Administrator\WorkBuddy\2026-12-22-14-30-04\second-screen\tests\pad_install.png"

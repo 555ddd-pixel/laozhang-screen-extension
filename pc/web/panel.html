@@ -20,7 +20,7 @@
   }
   /* 背景图层：默认 /bg（preview 默认图，可换图片/动图） */
   #bg { position: fixed; inset: 0; z-index: 0; background: #eef1f5 center/cover no-repeat; pointer-events: none; }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 22px 20px 32px; position: relative; z-index: 1; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 20px 32px; position: relative; z-index: 1; }
   header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 12px;
     background: rgba(255,255,255,.84); border: 1px solid rgba(255,255,255,.7); border-radius: 14px;
     padding: 10px 14px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -28,17 +28,49 @@
   h1 { font-size: 21px; margin: 0; letter-spacing: .5px; }
   .badge { font-size: 13px; color: var(--sub); white-space: nowrap; }
   .badge b { color: var(--fg); font-family: Consolas, monospace; font-weight: 700; }
-  .grid { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start; }
-  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+
+  /* 布局：左侧边栏 + 右侧内容 */
+  .layout { display: grid; grid-template-columns: 188px 1fr; gap: 16px; align-items: start; }
+  .sidebar {
+    position: sticky; top: 14px; display: flex; flex-direction: column; gap: 4px;
+    padding: 10px; border-radius: 16px;
+    background: rgba(255,255,255,.86); border: 1px solid rgba(255,255,255,.7);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 10px 30px rgba(15,23,42,.08);
+  }
+  .nav-cap { font-size: 11px; color: var(--sub); padding: 4px 10px 6px; letter-spacing: .6px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 9px; width: 100%; border: 0; background: transparent;
+    color: #3f4652; font: inherit; font-size: 13px; text-align: left; white-space: nowrap;
+    padding: 10px 10px; border-radius: 10px; cursor: pointer;
+    transition: background .12s, color .12s;
+  }
+  .nav-item::before {
+    content: ""; width: 7px; height: 7px; border-radius: 50%; background: #cbd5e1; flex: 0 0 auto;
+    transition: background .12s, box-shadow .12s;
+  }
+  .nav-item:hover { background: #f1f5f9; }
+  .nav-item.active { background: #e6efff; color: #1d4ed8; font-weight: 700; }
+  .nav-item.active::before { background: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.16); }
+  .nav-sep { height: 1px; background: var(--line); margin: 8px 6px; }
+  .nav-note { font-size: 11px; color: var(--sub); line-height: 1.6; padding: 2px 8px 4px; }
+  .content { min-width: 0; }
+  .view { display: none; }
+  .view.active { display: block; animation: viewIn .16s ease; }
+  @keyframes viewIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; gap: 12px; }
+    .sidebar { position: static; flex-direction: row; overflow-x: auto; padding: 8px; align-items: center; }
+    .nav-cap, .nav-sep, .nav-note { display: none; }
+    .nav-item { width: auto; padding: 8px 12px; }
+  }
+
   .card { background: rgba(255,255,255,.9); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
     backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 10px 30px rgba(15,23,42,.1); }
-  .bgset { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(249,250,251,.85); }
-  .bgset-title { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
-  .bgset-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-  .bgset-row .hint { margin: 0; }
+  .card + .card { margin-top: 16px; }
   .card h2 { font-size: 15px; margin: 0 0 4px; }
   .hint { color: var(--sub); font-size: 12px; margin: 0 0 12px; }
-  .qrbox { display: flex; flex-direction: column; align-items: center; }
+  .qrbox { display: flex; flex-direction: column; align-items: center; padding: 8px 0 2px; }
   #qr { width: 300px; height: 300px; border-radius: 10px; background: #fff; image-rendering: pixelated; }
   .url {
     font-family: Consolas, monospace; font-size: 13px; color: var(--accent); font-weight: 700;
@@ -56,9 +88,6 @@
   .val { font-family: Consolas, monospace; min-width: 42px; text-align: right; font-size: 13px; }
   .check { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 10px; cursor: pointer; }
   .check input { width: 16px; height: 16px; accent-color: var(--accent); }
-  .usb { margin-top: 14px; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: #f9fafb; }
-  .usb h3 { font-size: 13px; margin: 0 0 4px; }
-  .usb p { font-size: 12px; color: var(--sub); margin: 0 0 10px; line-height: 1.6; }
   button.primary {
     width: 100%; height: 40px; border: 0; border-radius: 10px; background: var(--accent); color: #fff;
     font-size: 14px; font-weight: 700; font-family: inherit; cursor: pointer;
@@ -73,12 +102,34 @@
     border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px;
     cursor: pointer; padding: 0 2px; text-decoration: underline;
   }
+  .btn-soft {
+    border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8; font: inherit; font-size: 13px;
+    border-radius: 9px; padding: 8px 12px; cursor: pointer; font-weight: 700;
+  }
+  .btn-soft:hover { background: #dbeafe; }
+  .btn-soft:disabled { opacity: .55; cursor: default; }
   #mon-hint { flex: 1; margin: 0; line-height: 1.5; }
   .disc-state { font-size: 11px; color: var(--sub); margin: 2px 0 0 24px; }
   .usbqr { display: flex; flex-direction: column; align-items: center; margin-top: 12px; }
   .usbqr img { width: 170px; height: 170px; border-radius: 8px; background: #fff; image-rendering: pixelated; }
   .usbqr span { font-family: Consolas, monospace; font-size: 11px; color: var(--accent); margin-top: 6px; word-break: break-all; text-align: center; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin-top: 4px; }
+
+  /* 背景图页 */
+  .bg-preview {
+    position: relative; height: 200px; border-radius: 12px; border: 1px solid var(--line);
+    background: #eef1f5 center/cover no-repeat; overflow: hidden; margin-bottom: 12px;
+    display: flex; align-items: flex-end; justify-content: flex-start;
+  }
+  .bg-preview span {
+    margin: 10px; padding: 3px 8px; border-radius: 7px; font-size: 11px; color: #fff;
+    background: rgba(15,23,42,.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  }
+  .bgset { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(249,250,251,.85); }
+  .bgset-title { font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+  .bgset-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .bgset-row .hint { margin: 0; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin-top: 4px; }
   @media (max-width: 860px) { .stats { grid-template-columns: repeat(2, 1fr); } }
   .stat { background: #f9fafb; border: 1px solid #eef0f3; border-radius: 12px; padding: 10px 12px; }
   .stat span { display: block; font-size: 11px; color: var(--sub); margin-bottom: 4px; }
@@ -86,7 +137,7 @@
   .stat b small { font-size: 12px; color: var(--sub); font-weight: 400; margin-left: 2px; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px; }
   .dot.off { background: #9ca3af; }
-  footer { margin-top: 14px; font-size: 12px; color: var(--sub); line-height: 1.7;
+  footer { margin-top: 16px; font-size: 12px; color: var(--sub); line-height: 1.7;
     background: rgba(255,255,255,.82); border: 1px solid rgba(255,255,255,.7); border-radius: 12px;
     padding: 9px 12px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
   code { font-family: Consolas, monospace; background: #eef0f3; padding: 1px 5px; border-radius: 4px; }
@@ -106,119 +157,151 @@
     <div class="badge" id="badge">口令 <b id="badge-token">—</b> · 端口 <b id="badge-port">—</b></div>
   </header>
 
-  <div class="grid">
-    <!-- 左侧：扫码连接 -->
-    <div class="card">
-      <h2>手机扫码连接</h2>
-      <p class="hint">WiFi：手机与电脑连同一个局域网 · 用手机相机 / 老张的屏幕拓展工具 App 扫码</p>
-      <div class="qrbox">
-        <img id="qr" alt="二维码">
-        <div class="url" id="wifi-url" title="点击复制">—</div>
-      </div>
-      <div class="row">
-        <label for="ip-sel">网络地址</label>
-        <select id="ip-sel"></select>
-      </div>
+  <div class="layout">
+    <!-- 左侧边栏导航 -->
+    <aside class="sidebar" id="sidebar" aria-label="控制台导航">
+      <div class="nav-cap">控制台</div>
+      <button type="button" class="nav-item active" data-view="link">连接手机</button>
+      <button type="button" class="nav-item" data-view="display">画面与性能</button>
+      <button type="button" class="nav-item" data-view="bg">背景图</button>
+      <button type="button" class="nav-item" data-view="remote">远程访问</button>
+      <button type="button" class="nav-item" data-view="stats">实时状态</button>
+      <div class="nav-sep"></div>
+      <div class="nav-note">电脑窗口、手机页面与平板 App 共用背景图和设置</div>
+    </aside>
 
-      <div class="usb">
-        <h3>USB 有线连接（Android）</h3>
-        <p>手机用数据线连接电脑并开启「USB 调试」（手机上点“允许”），点下面的按钮建立 adb reverse 隧道，手机端访问 <code>127.0.0.1</code> 即可走线缆。</p>
-        <button class="primary" id="btn-usb">建立 USB 隧道</button>
-        <div class="usbmsg" id="usb-msg">尚未建立</div>
-        <div class="usbqr" id="usb-qr" style="display:none">
-          <img id="usb-qr-img" alt="USB 二维码">
-          <span id="usb-url"></span>
-        </div>
-      </div>
-
-      <div class="usb remote" id="remote-box">
-        <h3>远程访问（外网控制本机）</h3>
-        <p>不在同一 Wi-Fi 也能用手机或另一台电脑的浏览器远程控制这台电脑。开启后所有接口需口令校验；链接等同于控制口令，请勿外传。</p>
-        <div class="row" style="margin-top:0">
-          <label for="wan-mode">接入方式</label>
-          <select id="wan-mode">
-            <option value="auto">自动（优先 Cloudflare 隧道）</option>
-            <option value="cloudflare">Cloudflare 隧道（免路由器设置）</option>
-            <option value="upnp">路由器端口映射（UPnP）</option>
-          </select>
-        </div>
-        <button class="primary" id="btn-wan" style="margin-top:10px">开启远程访问</button>
-        <div class="usbmsg" id="wan-msg">未开启</div>
-        <div class="usbqr" id="wan-qr" style="display:none">
-          <img id="wan-qr-img" alt="远程访问二维码">
-          <span id="wan-url" title="点击复制"></span>
-        </div>
-      </div>
-    </div>
-
-    <!-- 右侧：设置 + 状态 -->
-    <div>
-      <div class="card">
-        <h2>画面与性能</h2>
-        <p class="hint">修改后立即生效，无需重连</p>
-
-        <div class="row"><label for="mon-sel">采集屏幕</label><select id="mon-sel"></select></div>
-        <div class="row" style="margin-top:4px">
-          <span class="hint" id="mon-hint"></span>
-          <button class="linkbtn" id="btn-extend" style="display:none">切为扩展模式</button>
-          <a class="linkbtn" href="ms-settings:display">打开显示设置</a>
-        </div>
-        <div class="row"><label for="w-sel">输出宽度</label>
-          <select id="w-sel">
-            <option value="854">854 · 省流量</option>
-            <option value="1024">1024</option>
-            <option value="1280">1280 · 推荐</option>
-            <option value="1600">1600</option>
-            <option value="1920">1920 · 高清</option>
-            <option value="2560">2560</option>
-          </select>
-        </div>
-        <div class="row"><label for="fps-sel">帧率 FPS</label>
-          <select id="fps-sel">
-            <option value="0">自动 · 跟随设备上限</option>
-            <option value="15">15</option><option value="24">24</option>
-            <option value="30">30</option><option value="45">45</option>
-            <option value="60">60</option><option value="90">90</option>
-            <option value="120">120</option><option value="144">144</option>
-          </select>
-        </div>
-        <div class="row"><label for="q-range">画质</label>
-          <input id="q-range" type="range" min="20" max="95" step="1" value="70">
-          <span class="val" id="q-val">70</span>
-        </div>
-        <label class="check"><input type="checkbox" id="auto-q" checked> 自动画质（网络拥塞时自动降低画质保帧率）</label>
-        <label class="check"><input type="checkbox" id="input-on" checked> 允许手机触控 / 键盘反向控制电脑</label>
-        <label class="check"><input type="checkbox" id="disc-on" checked> 同一局域网自动发现并连接（免扫码）</label>
-        <div class="disc-state" id="disc-state">—</div>
-
-        <div class="bgset">
-          <div class="bgset-title">窗口背景图（电脑窗口 / 手机页面 / 平板 App 共用）</div>
-          <div class="bgset-row">
-            <button type="button" class="linkbtn" id="btn-bg-pick">更换背景图（支持 GIF 动图）</button>
-            <button type="button" class="linkbtn" id="btn-bg-reset">恢复默认背景</button>
-            <span class="hint" id="bg-state" style="margin:0">默认背景</span>
+    <!-- 右侧内容区：每个功能独立一页 -->
+    <main class="content">
+      <!-- 连接手机：局域网扫码 + USB 有线 -->
+      <section class="view active" id="view-link">
+        <div class="card">
+          <h2>手机扫码连接（局域网）</h2>
+          <p class="hint">WiFi：手机与电脑连同一个局域网 · 用手机相机 / 老张的屏幕拓展工具 App 扫码</p>
+          <div class="qrbox">
+            <img id="qr" alt="二维码">
+            <div class="url" id="wifi-url" title="点击复制">—</div>
+          </div>
+          <div class="row">
+            <label for="ip-sel">网络地址</label>
+            <select id="ip-sel"></select>
           </div>
         </div>
-        <input type="file" id="bg-file" class="hidden" accept="image/*,.gif,.webp,.apng" aria-label="选择背景图">
-      </div>
 
-      <div class="card" style="margin-top:16px">
-        <h2>实时状态</h2>
-        <div class="stats">
-          <div class="stat"><span>在线设备</span><b id="st-clients">0</b></div>
-          <div class="stat"><span>采集帧率</span><b id="st-fps">0</b><small>fps</small></div>
-          <div class="stat"><span>目标帧率</span><b id="st-target" style="font-size:16px">—</b></div>
-          <div class="stat"><span>画面尺寸</span><b id="st-res" style="font-size:16px">—</b></div>
-          <div class="stat"><span>编码耗时</span><b id="st-enc">0</b><small>ms</small></div>
-          <div class="stat"><span>采集后端</span><b id="st-backend" style="font-size:16px">—</b></div>
+        <div class="card">
+          <h2>USB 有线连接（Android）</h2>
+          <p class="hint">手机用数据线连接电脑并开启「USB 调试」（手机上点“允许”），点下面的按钮建立 adb reverse 隧道，手机端访问 <code>127.0.0.1</code> 即可走线缆。</p>
+          <button class="primary" id="btn-usb">建立 USB 隧道</button>
+          <div class="usbmsg" id="usb-msg">尚未建立</div>
+          <div class="usbqr" id="usb-qr" style="display:none">
+            <img id="usb-qr-img" alt="USB 二维码">
+            <span id="usb-url"></span>
+          </div>
         </div>
-      </div>
+      </section>
+
+      <!-- 画面与性能 -->
+      <section class="view" id="view-display">
+        <div class="card">
+          <h2>画面与性能</h2>
+          <p class="hint">修改后立即生效，无需重连</p>
+
+          <div class="row"><label for="mon-sel">采集屏幕</label><select id="mon-sel"></select></div>
+          <div class="row" style="margin-top:4px">
+            <span class="hint" id="mon-hint"></span>
+            <button class="linkbtn" id="btn-extend" style="display:none">切为扩展模式</button>
+            <a class="linkbtn" href="ms-settings:display">打开显示设置</a>
+          </div>
+          <div class="row"><label for="w-sel">输出宽度</label>
+            <select id="w-sel">
+              <option value="854">854 · 省流量</option>
+              <option value="1024">1024</option>
+              <option value="1280">1280 · 推荐</option>
+              <option value="1600">1600</option>
+              <option value="1920">1920 · 高清</option>
+              <option value="2560">2560</option>
+            </select>
+          </div>
+          <div class="row"><label for="fps-sel">帧率 FPS</label>
+            <select id="fps-sel">
+              <option value="0">自动 · 跟随设备上限</option>
+              <option value="15">15</option><option value="24">24</option>
+              <option value="30">30</option><option value="45">45</option>
+              <option value="60">60</option><option value="90">90</option>
+              <option value="120">120</option><option value="144">144</option>
+            </select>
+          </div>
+          <div class="row"><label for="q-range">画质</label>
+            <input id="q-range" type="range" min="20" max="95" step="1" value="70">
+            <span class="val" id="q-val">70</span>
+          </div>
+          <label class="check"><input type="checkbox" id="auto-q" checked> 自动画质（网络拥塞时自动降低画质保帧率）</label>
+          <label class="check"><input type="checkbox" id="input-on" checked> 允许手机触控 / 键盘反向控制电脑</label>
+          <label class="check"><input type="checkbox" id="disc-on" checked> 同一局域网自动发现并连接（免扫码）</label>
+          <div class="disc-state" id="disc-state">—</div>
+        </div>
+      </section>
+
+      <!-- 背景图 -->
+      <section class="view" id="view-bg">
+        <div class="card">
+          <h2>窗口背景图</h2>
+          <p class="hint">电脑窗口、手机页面、平板 App 共用这张背景；支持 jpg / png / gif / webp / bmp（GIF / WebP 会播放动图），单张不超过 64MB。</p>
+          <div class="bg-preview" id="bg-preview"><span>当前背景预览（居中裁剪铺满）</span></div>
+          <div class="bgset">
+            <div class="bgset-title">更换 / 恢复背景</div>
+            <div class="bgset-row">
+              <button type="button" class="btn-soft" id="btn-bg-pick">更换背景图（支持 GIF 动图）</button>
+              <button type="button" class="btn-soft" id="btn-bg-reset">恢复默认背景</button>
+              <span class="hint" id="bg-state" style="margin:0">默认背景</span>
+            </div>
+          </div>
+          <input type="file" id="bg-file" class="hidden" accept="image/*,.gif,.webp,.apng" aria-label="选择背景图">
+        </div>
+      </section>
+
+      <!-- 远程访问（外网控制本机） -->
+      <section class="view" id="view-remote">
+        <div class="card" id="remote-box">
+          <h2>远程访问（外网控制本机）</h2>
+          <p class="hint">不在同一 Wi-Fi 也能用手机或另一台电脑的浏览器远程控制这台电脑。开启后所有接口（除页面 / 背景 / 静态资源）都需口令校验；远程链接等同于控制口令，请勿外传，不用时请关闭。</p>
+          <div class="row" style="margin-top:0">
+            <label for="wan-mode">接入方式</label>
+            <select id="wan-mode">
+              <option value="auto">自动（优先 Cloudflare 隧道）</option>
+              <option value="cloudflare">Cloudflare 隧道（免路由器设置）</option>
+              <option value="upnp">路由器端口映射（UPnP）</option>
+            </select>
+          </div>
+          <button class="primary" id="btn-wan" style="margin-top:12px">开启远程访问</button>
+          <div class="usbmsg" id="wan-msg">未开启</div>
+          <div class="usbqr" id="wan-qr" style="display:none">
+            <img id="wan-qr-img" alt="远程访问二维码">
+            <span id="wan-url" title="点击复制"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 实时状态 -->
+      <section class="view" id="view-stats">
+        <div class="card">
+          <h2>实时状态</h2>
+          <p class="hint">每 0.7 秒自动刷新</p>
+          <div class="stats">
+            <div class="stat"><span>在线设备</span><b id="st-clients">0</b></div>
+            <div class="stat"><span>采集帧率</span><b id="st-fps">0</b><small>fps</small></div>
+            <div class="stat"><span>目标帧率</span><b id="st-target" style="font-size:16px">—</b></div>
+            <div class="stat"><span>画面尺寸</span><b id="st-res" style="font-size:16px">—</b></div>
+            <div class="stat"><span>编码耗时</span><b id="st-enc">0</b><small>ms</small></div>
+            <div class="stat"><span>采集后端</span><b id="st-backend" style="font-size:16px">—</b></div>
+          </div>
+        </div>
+      </section>
 
       <footer>
         手机浏览器扫码后可直接使用（可「添加到主屏幕」当 App）；也可用 <code>android/</code>、<code>ios/</code> 目录下的原生工程编译安装 App。
-        同一局域网无法连通时，检查 Windows 防火墙是否放行 Python / 端口 <span id="foot-port">9471</span>；异地使用请开启上面的「远程访问（外网）」。
+        同一局域网无法连通时，检查 Windows 防火墙是否放行 Python / 端口 <span id="foot-port">9471</span>；异地使用请到左侧「远程访问」开启外网访问。
       </footer>
-    </div>
+    </main>
   </div>
 </div>
 <div class="toast" id="toast"></div>

@@ -35,7 +35,7 @@ from core.capture import (CaptureParams, FrameProducer, display_refresh_rate,  #
 from core.injector import InputInjector  # noqa: E402
 
 WEB_DIR = HERE / "web"
-VERSION = "1.5.0"
+VERSION = "1.5.1"
 
 # 背景图：默认用随包自带的 bg_default.jpg；用户可换成自己的图片 / 动图（gif / webp）
 DEFAULT_BG = HERE / "assets" / "bg_default.jpg"

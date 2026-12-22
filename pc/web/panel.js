@@ -16,7 +16,7 @@
     stClients: $('#st-clients'), stFps: $('#st-fps'), stRes: $('#st-res'), stEnc: $('#st-enc'),
     stTarget: $('#st-target'), stBackend: $('#st-backend'),
     footPort: $('#foot-port'), toast: $('#toast'),
-    bgLayer: $('#bg'), bgFile: $('#bg-file'), btnBgPick: $('#btn-bg-pick'),
+    bgLayer: $('#bg'), bgPreview: $('#bg-preview'), bgFile: $('#bg-file'), btnBgPick: $('#btn-bg-pick'),
     btnBgReset: $('#btn-bg-reset'), bgState: $('#bg-state'),
     wanMode: $('#wan-mode'), btnWan: $('#btn-wan'), wanMsg: $('#wan-msg'),
     wanQr: $('#wan-qr'), wanQrImg: $('#wan-qr-img'), wanUrl: $('#wan-url'),
@@ -62,7 +62,7 @@
 
   function render(st) {
     last = st;
-    document.title = '老张的屏幕拓展工具 · 控制台（在线 ' + st.clients + '）';
+    document.title = baseTitle + ' · ' + (navTitles[curView] || '') + '（在线 ' + st.clients + '）';
     el.badgeToken.textContent = token || '—';
     el.badgePort.textContent = st.port;
     el.footPort.textContent = st.port;
@@ -143,7 +143,9 @@
     var bg = st.bg || {};
     if (bg.version && bg.version !== bgVer) {
       bgVer = bg.version;
-      el.bgLayer.style.backgroundImage = 'url("' + (bg.url || ('/bg?v=' + encodeURIComponent(bg.version))) + '")';
+      var bgUrl = bg.url || ('/bg?v=' + encodeURIComponent(bg.version));
+      el.bgLayer.style.backgroundImage = 'url("' + bgUrl + '")';
+      if (el.bgPreview) el.bgPreview.style.backgroundImage = 'url("' + bgUrl + '")';
       el.bgState.textContent = bg.custom ? '当前：自定义背景（GIF / WebP 会播放）' : '当前：默认背景';
       el.btnBgReset.style.display = bg.custom ? '' : 'none';
     }
@@ -379,7 +381,39 @@
       });
   });
 
+  // ---------------- 边栏导航 ----------------
+  var navItems = [].slice.call(document.querySelectorAll('.nav-item'));
+  var views = [].slice.call(document.querySelectorAll('.view'));
+  var navNames = navItems.map(function (b) { return b.getAttribute('data-view'); });
+  var navTitles = {
+    link: '连接手机', display: '画面与性能', bg: '背景图',
+    remote: '远程访问', stats: '实时状态'
+  };
+  var baseTitle = '老张的屏幕拓展工具 · 控制台';
+  var curView = 'link';
+
+  function showView(name, keepHash) {
+    if (navNames.indexOf(name) < 0) name = 'link';
+    curView = name;
+    navItems.forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-view') === name); });
+    views.forEach(function (v) { v.classList.toggle('active', v.id === 'view-' + name); });
+    // 标题带上当前页名，便于浏览器标签识别（保留原有「在线 N」后缀）
+    var m = /（在线 \d+）$/.exec(document.title);
+    document.title = baseTitle + ' · ' + (navTitles[name] || '') + (m ? m[0] : '');
+    if (!keepHash) {
+      try { history.replaceState(null, '', '#' + name); } catch (e) { location.hash = name; }
+    }
+  }
+  navItems.forEach(function (b) {
+    b.addEventListener('click', function () { showView(b.getAttribute('data-view')); });
+  });
+  window.addEventListener('hashchange', function () {
+    showView((location.hash || '').replace(/^#/, ''), true);
+  });
+  showView((location.hash || '').replace(/^#/, '') || 'link', true);
+
   el.bgLayer.style.backgroundImage = 'url("/bg")';
+  if (el.bgPreview) el.bgPreview.style.backgroundImage = 'url("/bg")';
   poll();
   setInterval(poll, 700);
 })();

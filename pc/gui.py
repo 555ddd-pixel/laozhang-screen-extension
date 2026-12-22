@@ -189,6 +189,8 @@ class App:
     RIGHT_H = 330
     STAT_H = 176
     GAP = 12
+    SIDEBAR_W = 138     # 左侧功能边栏宽
+    SIDEBAR_H = 232
 
     def __init__(self, root: tk.Tk, server):
         self.root = root
@@ -215,6 +217,8 @@ class App:
         self._slider = (0, 0, 0)
         self._slider_hit = None
         self._hits: list = []
+        self._nav_hits: list = []
+        self._nav_rects: list = []
         self._link_items: set = set()
         self._checks: dict = {}
         self._cursor = ""
@@ -233,8 +237,8 @@ class App:
                 root.iconbitmap(default=ico)
             except Exception:
                 pass
-        self._center_window(960, 720)
-        root.minsize(940, 690)
+        self._center_window(1120, 720)
+        root.minsize(1100, 690)
 
         self._build_styles()
         self._build_ui()
@@ -360,10 +364,16 @@ class App:
         # ---- 顶栏 ----
         self.t_title = self._mktext("老张的屏幕拓展工具", 26, 36, font=(FONT, 14, "bold"), fill=TEXT)
         self.t_head = self._mktext("", 220, 37, font=(FONT, 9), fill=SUB)
-        self.t_bg_pick = self._mklink("更换背景图", 0, 36, self._choose_bg, anchor="e")
-        self.t_bg_reset = self._mklink("恢复默认", 0, 36, self._reset_bg, anchor="e")
-        self.t_glass_link = self._mklink("内容透明", 0, 36, self._glass_popup, anchor="e")
-        self.t_wan_link = self._mklink("远程访问", 0, 36, self._wan_popup, anchor="e")
+        # 左侧边栏：更换背景图 / 恢复默认 / 内容透明 / 远程访问（竖向排列，独立于顶栏）
+        self.t_side_title = self._mktext("功能", 0, 0, font=(FONT, 8), fill=SUB, anchor="center")
+        self.t_bg_pick = self._mklink("更换背景图", 0, 36, self._choose_bg, anchor="center")
+        self.t_bg_reset = self._mklink("恢复默认背景", 0, 36, self._reset_bg, anchor="center")
+        self.t_glass_link = self._mklink("内容透明", 0, 36, self._glass_popup, anchor="center")
+        self.t_wan_link = self._mklink("远程访问", 0, 36, self._wan_popup, anchor="center")
+        # 侧边栏按钮整块矩形都可点（由 _nav_hits 处理），去掉文字自身的点击绑定避免重复触发
+        for _it in (self.t_bg_pick, self.t_bg_reset, self.t_glass_link, self.t_wan_link):
+            self._link_items.discard(_it)
+            c.tag_unbind(_it, "<Button-1>")
 
         # ---- 左：扫码卡片 ----
         self.t_l_title = self._mktext("手机扫码连接", 0, 0, font=(FONT, 12, "bold"), fill=TEXT, anchor="center")
@@ -501,6 +511,7 @@ class App:
     def _update_bg_links(self):
         try:
             self.canvas.itemconfigure(self.t_bg_reset, state="normal" if self._bg_custom else "hidden")
+            self._render_glass()
         except Exception:
             pass
 
@@ -605,7 +616,7 @@ class App:
             tk.Button(btns, text=text, command=pick, bg="#1f2937", fg="#e5e7eb", activebackground="#374151",
                       activeforeground="#ffffff", relief="flat", bd=0, padx=6, pady=4,
                       font=(FONT, 8), cursor="hand2").pack(side="left", padx=2)
-        tk.Label(win, text="提示：顶栏点「内容透明」随时再调；设置会自动记住",
+        tk.Label(win, text="提示：左侧边栏点「内容透明」随时再调；设置会自动记住",
                  bg="#121722", fg="#6b7280", font=(FONT, 8)).pack(padx=20, pady=(0, 12))
 
         win.update_idletasks()
@@ -800,7 +811,8 @@ class App:
         if w < 50 or h < 50:
             return
         self._w, self._h = w, h
-        lx, ly = 18, self.TOP
+        sbx, ly = 14, self.TOP
+        lx = sbx + self.SIDEBAR_W + 12
         rx = lx + self.LEFT_W + self.GAP
         rw = max(300, w - rx - 18)
         ry = ly
@@ -813,6 +825,7 @@ class App:
         # ---- 面板 / 子面板矩形（玻璃覆盖层用）----
         self._panel_rects = [
             (12, 10, w - 12, 60, 14),                                   # 顶栏
+            (sbx, ly, sbx + self.SIDEBAR_W, ly + self.SIDEBAR_H, 16),   # 左侧边栏
             (lx, ly, lx + self.LEFT_W, ly + self.LEFT_H, 18),           # 左卡片
             (rx, ry, rx + rw, ry + self.RIGHT_H, 18),                   # 右卡片
             (sx, sy, sx + rw, sy + self.STAT_H, 18),                    # 实时状态
@@ -836,14 +849,24 @@ class App:
         tb = c.bbox(self.t_title)
         self._head_x = (tb[2] + 16) if tb else 220
         c.coords(self.t_head, self._head_x, 37)
-        pick_x = w - 22
-        reset_x = pick_x - 82
-        glass_x = reset_x - 80
-        wan_x = glass_x - 78
-        c.coords(self.t_bg_pick, pick_x, 36)
-        c.coords(self.t_bg_reset, reset_x, 36)
-        c.coords(self.t_glass_link, glass_x, 36)
-        c.coords(self.t_wan_link, wan_x, 36)
+
+        # ---- 左侧边栏：功能按钮 ----
+        sbcx = sbx + self.SIDEBAR_W // 2
+        c.coords(self.t_side_title, sbcx, ly + 26)
+        self._nav_rects = []
+        self._nav_hits = []
+        nav_defs = (
+            (self.t_bg_pick, self._choose_bg),
+            (self.t_bg_reset, self._reset_bg),
+            (self.t_glass_link, self._glass_popup),
+            (self.t_wan_link, self._wan_popup),
+        )
+        for i, (item, cb) in enumerate(nav_defs):
+            iy = ly + 68 + i * 44
+            c.coords(item, sbcx, iy)
+            rect = (sbx + 10, iy - 16, sbx + self.SIDEBAR_W - 10, iy + 16, 10)
+            self._nav_rects.append(rect)
+            self._nav_hits.append((rect[0], rect[1], rect[2], rect[3], cb, item))
 
         # ---- 左卡片 ----
         cx = lx + self.LEFT_W // 2
@@ -922,6 +945,18 @@ class App:
         for x0, y0, x1, y1, r in self._sub_rects:
             draw.rounded_rectangle((x0, y0, x1, y1), radius=r, fill=(255, 255, 255, sa),
                                    outline=(148, 163, 184, 70), width=1)
+        # 侧边栏功能按钮底（隐藏项不画，例如默认背景时的「恢复默认」）
+        for (x0, y0, x1, y1, r), it in zip(self._nav_rects,
+                                            (self.t_bg_pick, self.t_bg_reset,
+                                             self.t_glass_link, self.t_wan_link)):
+            try:
+                if self.canvas.itemcget(it, "state") == "hidden":
+                    continue
+            except Exception:
+                pass
+            draw.rounded_rectangle((x0, y0, x1, y1), radius=r,
+                                   fill=(255, 255, 255, min(255, sa + 14)),
+                                   outline=(148, 163, 184, 80), width=1)
         # 蓝色主按钮
         if self._usb_btn_rect:
             x0, y0, x1, y1 = self._usb_btn_rect
@@ -970,11 +1005,23 @@ class App:
         c.coords(self.t_ext_link, x2, y)
 
     # ------------------------------------------------------------ 画布交互
-    def _in_hits(self, x, y):
-        for x0, y0, x1, y1, _cb in self._hits:
+    def _hit_target(self, x, y):
+        for x0, y0, x1, y1, cb in self._hits:
             if x0 <= x <= x1 and y0 <= y <= y1:
-                return True
-        return False
+                return cb
+        c = self.canvas
+        for x0, y0, x1, y1, cb, it in self._nav_hits:
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                try:
+                    if c.itemcget(it, "state") == "hidden":
+                        continue
+                except Exception:
+                    pass
+                return cb
+        return None
+
+    def _in_hits(self, x, y):
+        return self._hit_target(x, y) is not None
 
     def _in_slider(self, x, y):
         h = self._slider_hit
@@ -987,10 +1034,13 @@ class App:
             self._slider_drag = True
             self._slider_set_x(e.x)
             return
-        for x0, y0, x1, y1, cb in self._hits:
-            if x0 <= e.x <= x1 and y0 <= e.y <= y1:
-                cb()
-                return
+        # 文字本身已用 tag_bind 绑定点击（链接/侧边栏文字），避免重复触发
+        cur = self.canvas.find_withtag("current")
+        if cur and cur[0] in self._link_items:
+            return
+        cb = self._hit_target(e.x, e.y)
+        if cb:
+            cb()
 
     def _on_canvas_drag(self, e):
         if self._slider_drag:
