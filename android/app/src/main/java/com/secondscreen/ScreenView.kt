@@ -8,6 +8,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.Animatable
+import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
 import android.util.AttributeSet
@@ -19,6 +21,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -53,8 +56,20 @@ class ScreenView @JvmOverloads constructor(
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val bgPaint = Paint().apply { color = Color.BLACK }
     private val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#9CA3AF")
+        color = Color.parseColor("#E5E7EB")
         textAlign = Paint.Align.CENTER
+        setShadowLayer(6f, 0f, 1f, Color.parseColor("#CC000000"))
+    }
+
+    // ---- 背景图（默认内置图 / 自定义图片或 GIF·WebP 动图）----
+    @Volatile
+    private var bgDrawable: Drawable? = null
+    private var bgLoading = false
+    private var bgPending = false
+    @Volatile
+    private var destroyed = false
+    private val bgLoader = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "bg-load").apply { isDaemon = true }
     }
 
     /** 画面在 View 中的实际显示矩形（含黑边） */
@@ -127,17 +142,116 @@ class ScreenView @JvmOverloads constructor(
     }
 
     fun shutdown() {
+        destroyed = true
         main.removeCallbacks(longPressRunnable)
         decoder.shutdownNow()
+        bgLoader.shutdownNow()
+        bgDrawable?.let { old ->
+            stopBg(old)
+            old.callback = null
+        }
+        bgDrawable = null
         bitmap?.let { if (!it.isRecycled) it.recycle() }
         bitmap = null
+    }
+
+    // ------------------------------------------------------------ 背景图
+    /** 重新载入背景（自定义优先，回退默认）。decode 在后台线程，主线程只替换 drawable。 */
+    fun reloadBackground() {
+        if (destroyed) return
+        if (bgLoading) {
+            bgPending = true
+            return
+        }
+        bgLoading = true
+        bgLoader.execute {
+            val d = try {
+                Backgrounds.load(context)
+            } catch (_: Throwable) {
+                null
+            }
+            main.post {
+                bgLoading = false
+                if (destroyed) {
+                    d?.let { stopBg(it) }
+                    return@post
+                }
+                val old = bgDrawable
+                bgDrawable = d
+                if (old != null && old !== d) {
+                    stopBg(old)
+                    old.callback = null
+                }
+                if (d != null) {
+                    d.callback = this@ScreenView
+                    if (isAttachedToWindow) startBg(d)
+                }
+                invalidate()
+                if (bgPending) {
+                    bgPending = false
+                    reloadBackground()
+                }
+            }
+        }
+    }
+
+    private fun startBg(d: Drawable) {
+        if (d is Animatable && !d.isRunning) {
+            try {
+                d.start()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun stopBg(d: Drawable) {
+        if (d is Animatable && d.isRunning) {
+            try {
+                d.stop()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        bgDrawable?.let { startBg(it) }
+    }
+
+    override fun onDetachedFromWindow() {
+        bgDrawable?.let { stopBg(it) }
+        super.onDetachedFromWindow()
+    }
+
+    override fun invalidateDrawable(drawable: Drawable) {
+        // 动图逐帧回调 -> 重绘
+        if (drawable === bgDrawable) invalidate()
+        else super.invalidateDrawable(drawable)
     }
 
     // ------------------------------------------------------------ 绘制
     override fun onDraw(canvas: Canvas) {
         val vw = width.toFloat()
         val vh = height.toFloat()
-        canvas.drawRect(0f, 0f, vw, vh, bgPaint)
+        val bg = bgDrawable
+        if (bg != null) {
+            val iw = bg.intrinsicWidth
+            val ih = bg.intrinsicHeight
+            if (iw > 0 && ih > 0) {
+                // cover：等比缩放并居中裁剪，铺满整屏
+                val scale = max(vw / iw, vh / ih)
+                val w = iw * scale
+                val h = ih * scale
+                val l = ((vw - w) / 2f).toInt()
+                val t = ((vh - h) / 2f).toInt()
+                bg.setBounds(l, t, l + w.toInt(), t + h.toInt())
+            } else {
+                bg.setBounds(0, 0, width, height)
+            }
+            bg.draw(canvas)
+        } else {
+            canvas.drawRect(0f, 0f, vw, vh, bgPaint)
+        }
 
         val bmp = bitmap
         if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0) {

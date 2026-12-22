@@ -623,6 +623,20 @@
     toolbar.addEventListener(ev, function () { dismissIdle(); }, { passive: true });
   });
 
+  // ------------------------------------------------------------ 背景图（默认 /bg，可换本机图片/动图）
+  if (window.SSBg) {
+    var btnBgReset = $('#btn-bg-reset');
+    SSBg.init($('#bg'), function (hasCustom) {
+      if (btnBgReset) btnBgReset.classList.toggle('hidden', !hasCustom);
+    });
+    SSBg.bind({
+      input: $('#bg-file'),
+      pickButtons: [$('#btn-bg'), $('#btn-bg-pick')],
+      resetButtons: [btnBgReset],
+      toast: toast
+    });
+  }
+
   // ------------------------------------------------------------ 启动
   function boot() {
     layout();

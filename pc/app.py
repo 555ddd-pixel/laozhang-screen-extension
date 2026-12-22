@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 # 源码运行时以 pc/ 为根；PyInstaller 打包后资源/数据在 sys._MEIPASS
 _PC_DIR = Path(__file__).resolve().parent

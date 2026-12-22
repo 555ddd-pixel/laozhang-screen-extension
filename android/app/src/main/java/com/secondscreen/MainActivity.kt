@@ -15,6 +15,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -56,6 +58,10 @@ class MainActivity : AppCompatActivity(), RemoteClient.Listener {
         if (!contents.isNullOrEmpty()) handleScanResult(contents)
     }
 
+    private val bgPickLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) onBgPicked(uri)
+    }
+
     private val statsTicker = object : Runnable {
         override fun run() {
             if (destroyed) return
@@ -93,6 +99,7 @@ class MainActivity : AppCompatActivity(), RemoteClient.Listener {
         discoverList = findViewById(R.id.discoverList)
 
         val btnMenu: TextView = findViewById(R.id.btnMenu)
+        val btnBg: TextView = findViewById(R.id.btnBg)
         val btnRight: TextView = findViewById(R.id.btnRight)
         val btnCtrl: TextView = findViewById(R.id.btnCtrl)
         val btnAlt: TextView = findViewById(R.id.btnAlt)
@@ -109,9 +116,11 @@ class MainActivity : AppCompatActivity(), RemoteClient.Listener {
         client = RemoteClient(this)
         screenView.client = client
         screenView.statusText = "正在连接电脑…"
+        screenView.reloadBackground()
 
         // ---- 按钮 ----
         btnMenu.setOnClickListener { showPanel() }
+        btnBg.setOnClickListener { showBgMenu() }
         btnPanelClose.setOnClickListener { connectPanel.visibility = View.GONE }
         btnConnect.setOnClickListener { doConnect() }
         btnScan.setOnClickListener { startScan() }
@@ -279,6 +288,43 @@ class MainActivity : AppCompatActivity(), RemoteClient.Listener {
         if (editToken.text.isNullOrEmpty()) editToken.setText(token)
         connectPanel.visibility = View.VISIBLE
         if (client?.connected != true) startDiscovery(autoConnect = false)
+    }
+
+    // ------------------------------------------------------------ 背景图
+    private fun showBgMenu() {
+        val items = arrayOf(
+            getString(R.string.bg_pick),
+            getString(R.string.bg_reset),
+            getString(R.string.bg_cancel)
+        )
+        AlertDialog.Builder(this)
+            .setTitle(R.string.bg_title)
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> try {
+                        bgPickLauncher.launch(arrayOf("image/*"))
+                    } catch (t: Throwable) {
+                        toast("无法打开图片选择器：${t.message}")
+                    }
+                    1 -> {
+                        Backgrounds.reset(this)
+                        screenView.reloadBackground()
+                        toast(getString(R.string.bg_reset_done))
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun onBgPicked(uri: Uri) {
+        val ok = Backgrounds.saveFromUri(this, uri)
+        if (!ok) {
+            toast(getString(R.string.bg_save_fail))
+            return
+        }
+        screenView.reloadBackground()
+        val anim = Backgrounds.isAnimated(this)
+        toast(getString(if (anim) R.string.bg_saved_anim else R.string.bg_saved))
     }
 
     private fun startScan() {

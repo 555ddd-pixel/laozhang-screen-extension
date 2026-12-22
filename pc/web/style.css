@@ -4,7 +4,9 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavi
   touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .hidden{display:none !important}
 
-#stage{position:fixed;inset:0;overflow:hidden;touch-action:none;background:#000}
+/* 背景图层：默认 /bg（可在电脑端/控制台更换，或在本机从相册选图片/动图） */
+#bg{position:fixed;inset:0;z-index:0;background:#0b0d12 center/cover no-repeat;pointer-events:none}
+#stage{position:fixed;inset:0;z-index:1;overflow:hidden;touch-action:none;background:transparent}
 #screen{position:absolute;left:0;top:0;background:#000;display:block}
 
 /* 顶部状态胶囊 */
@@ -40,10 +42,11 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavi
 
 /* 连接浮层 */
 .overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;
-  background:radial-gradient(1200px 800px at 50% 0%,rgba(37,99,235,.18),rgba(6,8,12,.96) 60%);
+  background:radial-gradient(1200px 800px at 50% 0%,rgba(37,99,235,.2),rgba(6,8,12,.72) 62%);
   padding:20px;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
-.card{width:min(360px,100%);background:#12151b;border:1px solid rgba(255,255,255,.08);border-radius:20px;
-  padding:26px 22px 20px;box-shadow:0 20px 60px rgba(0,0,0,.6);text-align:center}
+.card{width:min(360px,100%);background:rgba(18,21,27,.86);border:1px solid rgba(255,255,255,.1);border-radius:20px;
+  padding:26px 22px 20px;box-shadow:0 20px 60px rgba(0,0,0,.55);text-align:center;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
 .logo{font-size:22px;font-weight:700;letter-spacing:2px;margin-bottom:6px;
   background:linear-gradient(90deg,#60a5fa,#a78bfa);-webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{font-size:13px;color:#9ca3af;margin-bottom:16px;min-height:18px}
@@ -58,6 +61,12 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavi
 .ghost{width:100%;height:40px;margin-top:10px;border:1px solid rgba(255,255,255,.14);border-radius:12px;
   background:transparent;color:#9ca3af;font-size:14px;font-family:inherit;cursor:pointer}
 .tip{margin-top:16px;font-size:11px;color:#6b7280;line-height:1.6}
+.bgrow{margin-top:10px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:12px}
+.linkbtn{border:0;background:none;padding:4px 2px;color:#93c5fd;font-size:12px;font-family:inherit;
+  cursor:pointer;text-decoration:underline;touch-action:manipulation}
+.linkbtn:active{color:#bfdbfe}
+.linkbtn.hidden{display:none}
+.bgrow .dim{color:#6b7280}
 
 /* 轻提示 */
 .toast{position:fixed;left:50%;bottom:calc(78px + env(safe-area-inset-bottom));transform:translateX(-50%);

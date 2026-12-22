@@ -6,4 +6,13 @@
     <string name="btn_connect">连接</string>
     <string name="btn_scan">扫码连接</string>
     <string name="btn_close">关闭</string>
+    <string name="btn_bg">背景</string>
+    <string name="bg_title">背景图</string>
+    <string name="bg_pick">从相册选择图片 / 动图（GIF、WebP）</string>
+    <string name="bg_reset">恢复默认背景</string>
+    <string name="bg_cancel">取消</string>
+    <string name="bg_saved">已更换背景</string>
+    <string name="bg_saved_anim">已更换背景（动图）</string>
+    <string name="bg_save_fail">保存背景失败：文件过大或格式不支持</string>
+    <string name="bg_reset_done">已恢复默认背景</string>
 </resources>

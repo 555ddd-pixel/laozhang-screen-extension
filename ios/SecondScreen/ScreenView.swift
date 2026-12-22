@@ -16,6 +16,12 @@ final class ScreenView: UIView {
     private let decodeQueue = DispatchQueue(label: "jpeg.decode", qos: .userInitiated)
     private var displayRect: CGRect = .zero
 
+    // 背景图（默认内置图 / 自定义图片或 GIF 动图）
+    private var bgFrames: [UIImage] = []
+    private var bgFrameIndex = 0
+    private var bgDuration: TimeInterval = 0
+    private var bgTimer: Timer?
+
     // 触控状态
     private var leftDown = false
     private var scrolling = false
@@ -34,10 +40,53 @@ final class ScreenView: UIView {
         backgroundColor = .black
         isMultipleTouchEnabled = true
         contentMode = .redraw
+        reloadBackground()
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    // MARK: - 背景图
+
+    /// 重新载入背景（自定义优先，回退默认）。GIF 自动逐帧播放。
+    func reloadBackground() {
+        bgTimer?.invalidate()
+        bgTimer = nil
+        let asset = Backgrounds.load()
+        bgFrames = asset?.frames ?? []
+        bgDuration = asset?.duration ?? 0
+        bgFrameIndex = 0
+        startBgTimerIfNeeded()
+        setNeedsDisplay()
+    }
+
+    private func startBgTimerIfNeeded() {
+        guard bgFrames.count > 1, bgDuration > 0, bgTimer == nil, window != nil else { return }
+        let step = max(bgDuration / Double(bgFrames.count), 0.02)
+        bgTimer = Timer.scheduledTimer(withTimeInterval: step, repeats: true) { [weak self] _ in
+            guard let self = self, !self.bgFrames.isEmpty else { return }
+            self.bgFrameIndex = (self.bgFrameIndex + 1) % self.bgFrames.count
+            self.setNeedsDisplay()
+        }
+    }
+
+    func stopBackground() {
+        bgTimer?.invalidate()
+        bgTimer = nil
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            stopBackground()
+        } else {
+            startBgTimerIfNeeded()
+        }
+    }
+
+    deinit {
+        bgTimer?.invalidate()
     }
 
     // MARK: - 帧解码（主线程调用，解码在后台，只保留最新一帧）
@@ -74,8 +123,21 @@ final class ScreenView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
-        ctx.setFillColor(UIColor.black.cgColor)
-        ctx.fill(bounds)
+
+        // 背景层：cover 居中裁剪铺满整屏
+        if !bgFrames.isEmpty {
+            let b = bgFrames[min(bgFrameIndex, bgFrames.count - 1)]
+            if b.size.width > 0, b.size.height > 0 {
+                let scale = max(bounds.width / b.size.width, bounds.height / b.size.height)
+                let w = b.size.width * scale
+                let h = b.size.height * scale
+                let r = CGRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+                b.draw(in: r)
+            }
+        } else {
+            ctx.setFillColor(UIColor.black.cgColor)
+            ctx.fill(bounds)
+        }
 
         if let img = image, img.size.width > 0, img.size.height > 0 {
             let scale = min(bounds.width / img.size.width, bounds.height / img.size.height)

@@ -12,19 +12,30 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
+  .hidden { display: none !important; }
   body {
     background: var(--bg); color: var(--fg);
     font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
-  .wrap { max-width: 1120px; margin: 0 auto; padding: 22px 20px 32px; }
-  header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 16px; }
-  h1 { font-size: 22px; margin: 0; letter-spacing: .5px; }
-  .badge { font-size: 13px; color: var(--sub); }
+  /* 背景图层：默认 /bg（preview 默认图，可换图片/动图） */
+  #bg { position: fixed; inset: 0; z-index: 0; background: #eef1f5 center/cover no-repeat; pointer-events: none; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 22px 20px 32px; position: relative; z-index: 1; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; gap: 12px;
+    background: rgba(255,255,255,.84); border: 1px solid rgba(255,255,255,.7); border-radius: 14px;
+    padding: 10px 14px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 6px 20px rgba(15,23,42,.08); }
+  h1 { font-size: 21px; margin: 0; letter-spacing: .5px; }
+  .badge { font-size: 13px; color: var(--sub); white-space: nowrap; }
   .badge b { color: var(--fg); font-family: Consolas, monospace; font-weight: 700; }
   .grid { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start; }
   @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+  .card { background: rgba(255,255,255,.9); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 10px 30px rgba(15,23,42,.1); }
+  .bgset { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(249,250,251,.85); }
+  .bgset-title { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .bgset-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .bgset-row .hint { margin: 0; }
   .card h2 { font-size: 15px; margin: 0 0 4px; }
   .hint { color: var(--sub); font-size: 12px; margin: 0 0 12px; }
   .qrbox { display: flex; flex-direction: column; align-items: center; }
@@ -75,7 +86,9 @@
   .stat b small { font-size: 12px; color: var(--sub); font-weight: 400; margin-left: 2px; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px; }
   .dot.off { background: #9ca3af; }
-  footer { margin-top: 14px; font-size: 12px; color: var(--sub); line-height: 1.7; }
+  footer { margin-top: 14px; font-size: 12px; color: var(--sub); line-height: 1.7;
+    background: rgba(255,255,255,.82); border: 1px solid rgba(255,255,255,.7); border-radius: 12px;
+    padding: 9px 12px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
   code { font-family: Consolas, monospace; background: #eef0f3; padding: 1px 5px; border-radius: 4px; }
   .toast {
     position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
@@ -86,6 +99,7 @@
 </style>
 </head>
 <body>
+<div id="bg"></div>
 <div class="wrap">
   <header>
     <h1>老张的屏幕拓展工具 · 控制台</h1>
@@ -157,6 +171,16 @@
         <label class="check"><input type="checkbox" id="input-on" checked> 允许手机触控 / 键盘反向控制电脑</label>
         <label class="check"><input type="checkbox" id="disc-on" checked> 同一局域网自动发现并连接（免扫码）</label>
         <div class="disc-state" id="disc-state">—</div>
+
+        <div class="bgset">
+          <div class="bgset-title">窗口背景图（电脑窗口 / 手机页面 / 平板 App 共用）</div>
+          <div class="bgset-row">
+            <button type="button" class="linkbtn" id="btn-bg-pick">更换背景图（支持 GIF 动图）</button>
+            <button type="button" class="linkbtn" id="btn-bg-reset">恢复默认背景</button>
+            <span class="hint" id="bg-state" style="margin:0">默认背景</span>
+          </div>
+        </div>
+        <input type="file" id="bg-file" class="hidden" accept="image/*,.gif,.webp,.apng" aria-label="选择背景图">
       </div>
 
       <div class="card" style="margin-top:16px">

@@ -16,6 +16,8 @@
     stClients: $('#st-clients'), stFps: $('#st-fps'), stRes: $('#st-res'), stEnc: $('#st-enc'),
     stTarget: $('#st-target'), stBackend: $('#st-backend'),
     footPort: $('#foot-port'), toast: $('#toast'),
+    bgLayer: $('#bg'), bgFile: $('#bg-file'), btnBgPick: $('#btn-bg-pick'),
+    btnBgReset: $('#btn-bg-reset'), bgState: $('#bg-state'),
   };
 
   var last = null;            // 上一次 /status
@@ -24,6 +26,7 @@
   var dragging = false;       // 拖动滑块期间不被轮询覆盖
   var toastTimer = 0;
   var lastMonKey = '';
+  var bgVer = '';             // 当前已应用的背景图版本
 
   function toast(msg) {
     el.toast.textContent = msg;
@@ -125,6 +128,15 @@
     el.discState.textContent = disc.enabled
       ? ('UDP ' + (disc.port || 9472) + ' 已开启 · ' + (disc.autoPair ? '同网设备免扫码自动连接' : '设备可被发现，但需口令'))
       : '已关闭（仍可扫码 / 手动输入连接）';
+
+    // 背景图（默认 /bg；这里更换 = 上传到电脑端，电脑窗口 / 手机页面 / App 默认背景一起变）
+    var bg = st.bg || {};
+    if (bg.version && bg.version !== bgVer) {
+      bgVer = bg.version;
+      el.bgLayer.style.backgroundImage = 'url("' + (bg.url || ('/bg?v=' + encodeURIComponent(bg.version))) + '")';
+      el.bgState.textContent = bg.custom ? '当前：自定义背景（GIF / WebP 会播放）' : '当前：默认背景';
+      el.btnBgReset.style.display = bg.custom ? '' : 'none';
+    }
 
     // 状态
     el.stClients.textContent = st.clients;
@@ -233,6 +245,51 @@
     });
   });
 
+  // ---------------- 背景图 ----------------
+  el.btnBgPick.addEventListener('click', function () {
+    try { el.bgFile.value = ''; } catch (e) {}
+    el.bgFile.click();
+  });
+  el.bgFile.addEventListener('change', function () {
+    var f = el.bgFile.files && el.bgFile.files[0];
+    if (!f) return;
+    var isAnim = /gif|webp|apng/i.test(f.type || f.name || '');
+    el.bgState.textContent = '正在上传背景图…';
+    fetch('/api/bg', {
+      method: 'POST',
+      headers: { 'Content-Type': f.type || 'application/octet-stream' },
+      body: f,
+    }).then(function (r) { return r.json(); }).then(function (r) {
+      if (r && r.ok) {
+        toast(isAnim ? '已更换背景图（动图播放中）' : '已更换背景图');
+      } else {
+        toast('更换背景失败：' + ((r && r.error) || '未知错误'));
+      }
+      bgVer = '';
+      poll();
+    }).catch(function (e) {
+      toast('更换背景失败：' + e);
+      el.bgState.textContent = '上传失败';
+    });
+    try { el.bgFile.value = ''; } catch (e) {}
+  });
+  el.btnBgReset.addEventListener('click', function () {
+    el.btnBgReset.disabled = true;
+    fetch('/api/bg', { method: 'DELETE' }).then(function (r) { return r.json(); }).then(function (r) {
+      el.btnBgReset.disabled = false;
+      if (r && r.ok) {
+        toast('已恢复默认背景');
+        bgVer = '';
+        poll();
+      } else {
+        toast('恢复失败：' + ((r && r.error) || '未知错误'));
+      }
+    }).catch(function (e) {
+      el.btnBgReset.disabled = false;
+      toast('恢复失败：' + e);
+    });
+  });
+
   el.btnUsb.addEventListener('click', function () {
     el.btnUsb.disabled = true;
     el.btnUsb.textContent = '正在检测设备…';
@@ -253,6 +310,7 @@
       });
   });
 
+  el.bgLayer.style.backgroundImage = 'url("/bg")';
   poll();
   setInterval(poll, 700);
 })();

@@ -75,6 +75,11 @@
                 android:text="连接" />
 
             <TextView
+                android:id="@+id/btnBg"
+                style="@style/TbBtn"
+                android:text="@string/btn_bg" />
+
+            <TextView
                 android:id="@+id/btnKb"
                 style="@style/TbBtn"
                 android:text="键盘" />

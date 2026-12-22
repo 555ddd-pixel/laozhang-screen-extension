@@ -1,6 +1,7 @@
 import UIKit
 
-final class ViewController: UIViewController, RemoteClientDelegate, UITextFieldDelegate {
+final class ViewController: UIViewController, RemoteClientDelegate, UITextFieldDelegate,
+                            UIImagePickerControllerDelegate, UINavigationControllerDelegate {
 
     private let client = RemoteClient()
     private let screenView = ScreenView()
@@ -167,6 +168,9 @@ final class ViewController: UIViewController, RemoteClientDelegate, UITextFieldD
             self.panel.isHidden = false
             if !self.client.connected { self.startDiscovery(autoConnect: false) }
         })
+        toolbarStack.addArrangedSubview(makeButton("背景") { [weak self] in
+            self?.showBgMenu()
+        })
         let kb = makeButton("键盘") { [weak self] in
             guard let self = self else { return }
             self.toggleKeyboard(!self.kbVisible)
@@ -251,7 +255,7 @@ final class ViewController: UIViewController, RemoteClientDelegate, UITextFieldD
         panel.alignment = .fill
         panel.isLayoutMarginsRelativeArrangement = true
         panel.layoutMargins = UIEdgeInsets(top: 20, left: 20, bottom: 14, right: 20)
-        panel.backgroundColor = UIColor(red: 0.07, green: 0.08, blue: 0.10, alpha: 0.97)
+        panel.backgroundColor = UIColor(red: 0.07, green: 0.08, blue: 0.10, alpha: 0.8)
         panel.layer.cornerRadius = 20
         panel.layer.borderWidth = 1
         panel.layer.borderColor = UIColor(white: 1, alpha: 0.1).cgColor
@@ -556,6 +560,66 @@ final class ViewController: UIViewController, RemoteClientDelegate, UITextFieldD
         tokenField.text = token
         panel.isHidden = true
         connect(host: hostText, token: token)
+    }
+
+    // MARK: - 背景图（相册选图 / GIF 动图，恢复默认）
+
+    private func showBgMenu() {
+        let sheet = UIAlertController(title: "背景图", message: nil, preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: "从相册选择图片 / 动图（GIF）", style: .default) { [weak self] _ in
+            self?.openBgPicker()
+        })
+        sheet.addAction(UIAlertAction(title: "恢复默认背景", style: .default) { [weak self] _ in
+            guard let self = self else { return }
+            Backgrounds.reset()
+            self.screenView.reloadBackground()
+            self.toast("已恢复默认背景")
+        })
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel, handler: nil))
+        if let pop = sheet.popoverPresentationController {
+            pop.sourceView = view
+            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+            pop.permittedArrowDirections = []
+        }
+        present(sheet, animated: true)
+    }
+
+    private func openBgPicker() {
+        guard UIImagePickerController.isSourceTypeAvailable(.photoLibrary) else {
+            toast("当前设备相册不可用")
+            return
+        }
+        let picker = UIImagePickerController()
+        picker.sourceType = .photoLibrary
+        picker.mediaTypes = ["public.image"]
+        picker.delegate = self
+        picker.modalPresentationStyle = .fullScreen
+        present(picker, animated: true)
+    }
+
+    func imagePickerController(_ picker: UIImagePickerController,
+                               didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+        picker.dismiss(animated: true) { [weak self] in
+            guard let self = self else { return }
+            var data: Data?
+            if let url = info[.imageURL] as? URL {
+                data = try? Data(contentsOf: url)
+            }
+            if data == nil, let img = info[.originalImage] as? UIImage {
+                data = Backgrounds.encode(img)
+            }
+            guard let d = data, Backgrounds.save(data: d) else {
+                self.toast("保存背景失败：文件过大或格式不支持")
+                return
+            }
+            self.screenView.reloadBackground()
+            let anim = Backgrounds.decode(d)?.isAnimated ?? false
+            self.toast(anim ? "已更换背景（动图）" : "已更换背景")
+        }
+    }
+
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true)
     }
 
     // MARK: - 状态

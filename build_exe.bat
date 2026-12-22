@@ -40,8 +40,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
-if not exist "%~dp0..\dist" mkdir "%~dp0..\dist"
-copy /y "dist\%APPNAME%.exe" "%~dp0..\dist\%APPNAME%.exe" >nul
+if not exist "%~dp0dist" mkdir "%~dp0dist"
+copy /y "dist\%APPNAME%.exe" "%~dp0dist\%APPNAME%.exe" >nul
 echo.
-echo 打包完成: %~dp0..\dist\%APPNAME%.exe
+echo 打包完成: %~dp0dist\%APPNAME%.exe
 endlocal

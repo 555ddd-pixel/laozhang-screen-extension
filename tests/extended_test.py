@@ -157,7 +157,7 @@ async def run_checks():
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as sess:
         # 0. 起始状态
         st = await get_status(sess)
-        check("起始 /status 版本 1.3.0", st.get("version") == "1.3.0", f"version={st.get('version')}")
+        check("起始 /status 版本 1.4.0", st.get("version") == "1.4.0", f"version={st.get('version')}")
         check("检测到虚拟显示器驱动", st.get("virtualDriver") is True, f"virtualDriver={st.get('virtualDriver')}")
         check("当前有扩展屏", st.get("extendedIndex") is not None, f"extendedIndex={st.get('extendedIndex')}")
 

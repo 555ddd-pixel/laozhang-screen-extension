@@ -1,22 +1,41 @@
 # -*- coding: utf-8 -*-
-"""电脑端图形界面（tkinter，标准库自带）。"""
+"""电脑端图形界面（tkinter + Pillow 渲染）。
+
+主界面 = 背景图（默认 preview，可换静态图片 / GIF 动图）+ 半透明内容卡片：
+- 背景图完整显示；卡片 / 子面板只是半透明白色玻璃层，默认 55%（顶栏「内容透明」可调，越低背景越清楚）
+- 窗口本身始终 100% 不透明；只有内容透明，不会把整个窗口变透明
+- 顶栏：标题 / 在线状态 / 内容透明 / 恢复默认 / 更换背景图
+"""
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import threading
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import ttk
+from tkinter import filedialog, ttk
 
-from PIL import Image, ImageTk
+from PIL import Image, ImageDraw, ImageFilter, ImageTk
 
 from core import adb_bridge, netutil, vdisplay
 from core.capture import list_monitors, is_virtual_monitor
+import server as srv
 
 FONT = "Microsoft YaHei UI"
+MONO = "Consolas"
+
+TEXT = "#0f172a"      # 主文字（深色，透明白底上清晰）
+SUB = "#475569"       # 次要文字
+LINK = "#1d4ed8"      # 可点文字
+WHITE = "#ffffff"
+OK = "#15803d"
+WARN = "#b45309"
+ERR = "#b91c1c"
+
+GLASS_DEFAULT = 0.55  # 卡片白色蒙版不透明度（越低越透，背景越清楚）
+GLASS_MIN = 0.20
+GLASS_MAX = 0.90
 
 
 def _asset_path(name: str) -> str:
@@ -25,14 +44,123 @@ def _asset_path(name: str) -> str:
     root = Path(base) if base else Path(__file__).resolve().parent
     return str(root / "assets" / name)
 
-BG = "#f5f6f8"
-CARD = "#ffffff"
-FG = "#1c1f23"
-SUB = "#6b7280"
-ACCENT = "#2563eb"
-OK = "#16a34a"
-WARN = "#d97706"
-ERR = "#dc2626"
+
+class _CanvasText:
+    """画布文字代理：像 tk.Label 一样支持 .configure(text=...)。"""
+
+    def __init__(self, canvas: tk.Canvas, item: int):
+        self.canvas = canvas
+        self.item = item
+
+    def configure(self, text=None, **kw):
+        if text is not None:
+            self.canvas.itemconfigure(self.item, text=text)
+
+
+class _Background:
+    """窗口背景：静态图片或 GIF / WebP 动图逐帧播放，按画布尺寸居中裁剪铺满。"""
+
+    MAX_FRAMES = 80  # 动图最多播放前 80 帧，避免超大 GIF 占满内存
+
+    def __init__(self, canvas: tk.Canvas):
+        self.canvas = canvas
+        self.item = canvas.create_image(0, 0, anchor="nw")
+        self.frames: list[Image.Image] = []
+        self.durations: list[int] = []
+        self.photos: list[ImageTk.PhotoImage] = []
+        self.size = (0, 0)
+        self.idx = 0
+        self.animated = False
+        self._after = None
+
+    # ---- 解码 ----
+    def load(self, path: str) -> bool:
+        self._stop_timer()
+        self.frames = []
+        self.durations = []
+        try:
+            with Image.open(path) as im:
+                n = int(getattr(im, "n_frames", 1) or 1)
+                animated = n > 1
+                count = min(n, self.MAX_FRAMES) if animated else 1
+                for i in range(count):
+                    try:
+                        im.seek(i)
+                    except EOFError:
+                        break
+                    dur = int(im.info.get("duration", 100) or 100) if animated else 0
+                    fr = im.convert("RGB")
+                    longest = max(fr.size)
+                    if longest > 2400:
+                        r = 2400.0 / longest
+                        fr = fr.resize((max(1, int(fr.width * r)), max(1, int(fr.height * r))), Image.BILINEAR)
+                    self.frames.append(fr)
+                    self.durations.append(dur)
+        except Exception:
+            self.frames = []
+            self.durations = []
+            return False
+        self.animated = len(self.frames) > 1
+        self._build()
+        return bool(self.frames)
+
+    @staticmethod
+    def cover(im: Image.Image, w: int, h: int, resample=Image.BILINEAR) -> Image.Image:
+        iw, ih = im.size
+        scale = max(w / float(iw), h / float(ih))
+        nw, nh = max(w, int(iw * scale + 0.5)), max(h, int(ih * scale + 0.5))
+        r = im.resize((nw, nh), resample)
+        left = (nw - w) // 2
+        top = (nh - h) // 2
+        return r.crop((left, top, left + w, top + h))
+
+    def _build(self):
+        self._stop_timer()
+        self.photos = []
+        self.idx = 0
+        w, h = self.size
+        if not self.frames or w < 2 or h < 2:
+            return
+        flt = Image.BILINEAR if self.animated else Image.LANCZOS
+        for fr in self.frames:
+            self.photos.append(ImageTk.PhotoImage(self.cover(fr, w, h, flt)))
+        self._show()
+
+    def resize(self, w: int, h: int):
+        if (w, h) == self.size:
+            return
+        self.size = (w, h)
+        self._build()
+
+    # ---- 播放 ----
+    def _show(self):
+        if not self.photos:
+            return
+        if self.idx >= len(self.photos):
+            self.idx = 0
+        try:
+            self.canvas.itemconfigure(self.item, image=self.photos[self.idx])
+        except Exception:
+            return
+        if len(self.photos) > 1:
+            dur = self.durations[self.idx] if self.idx < len(self.durations) else 100
+            delay = max(30, min(1000, dur or 100))
+            self.idx = (self.idx + 1) % len(self.photos)
+            self._after = self.canvas.after(delay, self._show)
+
+    def _stop_timer(self):
+        if self._after is not None:
+            try:
+                self.canvas.after_cancel(self._after)
+            except Exception:
+                pass
+            self._after = None
+
+    def stop(self):
+        self._stop_timer()
+        self.photos = []
+        self.frames = []
+        self.durations = []
 
 
 def render_qr_pil(data: str, size: int = 300) -> Image.Image:
@@ -53,6 +181,15 @@ def render_qr_pil(data: str, size: int = 300) -> Image.Image:
 
 
 class App:
+    # ---- 布局常量 ----
+    TOP = 74            # 顶栏下沿
+    LEFT_W = 340
+    LEFT_H = 544
+    QR_SIZE = 232
+    RIGHT_H = 330
+    STAT_H = 176
+    GAP = 12
+
     def __init__(self, root: tk.Tk, server):
         self.root = root
         self.server = server
@@ -64,10 +201,28 @@ class App:
         self._lbl_usb_url = None
         self._usb_busy = False
         self._ext_busy = False
-        self._img_cache: dict[str, ImageTk.PhotoImage] = {}
+
+        self._bg_version = None
+        self._bg_custom = False
+        self._layout_job = None
+        self._bg_size_job = None
+        self._glass_save_job = None
+        self._glass_win = None
+        self._slider_drag = False
+        self._slider = (0, 0, 0)
+        self._slider_hit = None
+        self._hits: list = []
+        self._link_items: set = set()
+        self._checks: dict = {}
+        self._cursor = ""
+        try:
+            self._glass = max(GLASS_MIN, min(GLASS_MAX, float(srv.load_prefs().get("glass_alpha", GLASS_DEFAULT))))
+        except Exception:
+            self._glass = GLASS_DEFAULT
+        self._quality = int(getattr(self.state.params, "quality", 70) or 70)
 
         root.title("老张的屏幕拓展工具")
-        root.configure(bg=BG)
+        root.configure(bg="#0f172a")
         root.resizable(True, True)
         ico = _asset_path("icon.ico")
         if os.path.exists(ico):
@@ -75,11 +230,12 @@ class App:
                 root.iconbitmap(default=ico)
             except Exception:
                 pass
-        self._center_window(940, 716)
-        root.minsize(920, 700)
+        self._center_window(960, 720)
+        root.minsize(940, 690)
 
         self._build_styles()
         self._build_ui()
+        self._init_bg()
         self._refresh_qr()
         self.root.after(500, self._tick)
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -98,7 +254,7 @@ class App:
             if adb_bridge.find_adb():
                 self._on_usb()
             else:
-                self.lbl_usb.configure(text="未检测到 adb：USB 连接需安装 Android platform-tools（WiFi 不受影响）")
+                self._set_usb_msg("未检测到 adb：USB 连接需安装 Android platform-tools（WiFi 不受影响）", SUB)
         except Exception:
             pass
 
@@ -109,218 +265,609 @@ class App:
             style.theme_use("clam")
         except tk.TclError:
             pass
-        style.configure(".", background=BG, foreground=FG, font=(FONT, 10))
-        style.configure("TFrame", background=BG)
-        style.configure("Card.TFrame", background=CARD)
-        style.configure("TLabel", background=BG, foreground=FG, font=(FONT, 10))
-        style.configure("Sub.TLabel", background=BG, foreground=SUB, font=(FONT, 9))
-        style.configure("Title.TLabel", background=BG, foreground=FG, font=(FONT, 15, "bold"))
-        style.configure("CardTitle.TLabel", background=CARD, foreground=FG, font=(FONT, 10, "bold"))
-        style.configure("CardSub.TLabel", background=CARD, foreground=SUB, font=(FONT, 9))
-
-        style.configure("TButton", font=(FONT, 9), padding=(10, 6), background="#eef1f5",
-                        foreground=FG, bordercolor="#d5dae1", focuscolor="#eef1f5", relief="flat")
-        style.map("TButton",
-                  background=[("disabled", "#eef1f5"), ("pressed", "#dfe5ed"), ("active", "#e4e9f0")],
-                  foreground=[("disabled", "#9aa3af")])
-        style.configure("Accent.TButton", font=(FONT, 10, "bold"), padding=(12, 8),
-                        background=ACCENT, foreground="#ffffff", bordercolor=ACCENT,
-                        focuscolor=ACCENT, relief="flat")
-        style.map("Accent.TButton",
-                  background=[("disabled", "#a8c3f7"), ("pressed", "#1e40af"), ("active", "#1d4ed8")],
-                  foreground=[("disabled", "#ffffff")])
-
-        style.configure("Card.TCheckbutton", background=CARD, foreground=FG, font=(FONT, 9),
-                        focuscolor=CARD, indicatorcolor="#ffffff",
-                        indicatorbackground="#ffffff")
-        style.map("Card.TCheckbutton",
-                  background=[("active", CARD)],
-                  foreground=[("active", FG)])
-
-        style.configure("TCombobox", font=(FONT, 9), padding=6, arrowsize=14,
-                        fieldbackground="#ffffff", background="#ffffff",
-                        foreground=FG, bordercolor="#d5dae1", arrowcolor="#4b5563",
-                        lightcolor="#ffffff", darkcolor="#ffffff")
+        style.configure("TCombobox", font=(FONT, 9), padding=5, arrowsize=13,
+                        fieldbackground="#ffffff", background="#ffffff", foreground=TEXT,
+                        bordercolor="#cbd5e1", lightcolor="#ffffff", darkcolor="#ffffff")
         style.map("TCombobox",
-                  fieldbackground=[("readonly", "#ffffff"), ("disabled", "#f1f3f5")],
-                  foreground=[("readonly", FG), ("disabled", "#9aa3af")],
+                  fieldbackground=[("readonly", "#ffffff"), ("disabled", "#f1f5f9")],
+                  foreground=[("readonly", TEXT), ("disabled", "#94a3b8")],
                   selectbackground=[("readonly", "#ffffff")],
-                  selectforeground=[("readonly", FG)],
-                  background=[("readonly", "#ffffff"), ("active", "#ffffff")],
-                  bordercolor=[("focus", ACCENT), ("active", "#b9c2cf")],
-                  arrowcolor=[("active", ACCENT)])
-
+                  selectforeground=[("readonly", TEXT)],
+                  bordercolor=[("focus", "#2563eb"), ("active", "#94a3b8")],
+                  arrowcolor=[("active", "#2563eb")])
         self.root.option_add("*TCombobox*Listbox.font", (FONT, 9))
         self.root.option_add("*TCombobox*Listbox.background", "#ffffff")
-        self.root.option_add("*TCombobox*Listbox.foreground", FG)
-        self.root.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
+        self.root.option_add("*TCombobox*Listbox.foreground", TEXT)
+        self.root.option_add("*TCombobox*Listbox.selectBackground", "#2563eb")
         self.root.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
+
+    # ------------------------------------------------------------ 基础画布元素
+    def _mktext(self, text, x, y, font=None, fill=TEXT, anchor="w", width=None):
+        kw = {}
+        if width is not None:
+            kw["width"] = width
+        return self.canvas.create_text(x, y, text=text, font=font or (FONT, 9),
+                                       fill=fill, anchor=anchor, **kw)
+
+    def _mklink(self, text, x, y, cb, anchor="w"):
+        it = self._mktext(text, x, y, font=(FONT, 9, "underline"), fill=LINK, anchor=anchor)
+        self._link_items.add(it)
+        self.canvas.tag_bind(it, "<Button-1>", lambda e, f=cb: f())
+        return it
+
+    def _make_check(self, key, x, y, label, on, cb):
+        c = self.canvas
+        box = c.create_rectangle(x, y - 8, x + 16, y + 8, outline="#64748b", width=1.4, fill="#ffffff")
+        tick = c.create_line(x + 4, y, x + 7, y + 4, x + 12, y - 4, fill="#ffffff", width=2,
+                             capstyle="round", joinstyle="round")
+        txt = c.create_text(x + 24, y, text=label, anchor="w", font=(FONT, 9), fill=TEXT)
+        self._checks[key] = {"box": box, "tick": tick, "text": txt, "on": bool(on), "cb": cb, "x": x, "y": y}
+        self._check_style(key)
+
+        def click(_e, k=key):
+            ch = self._checks[k]
+            ch["on"] = not ch["on"]
+            self._check_style(k)
+            ch["cb"]()
+            return "break"
+
+        for it in (box, tick, txt):
+            c.tag_bind(it, "<Button-1>", click)
+
+    def _check_style(self, key):
+        ch = self._checks[key]
+        on = ch["on"]
+        self.canvas.itemconfigure(ch["box"], fill="#2563eb" if on else "#ffffff",
+                                  outline="#2563eb" if on else "#64748b")
+        self.canvas.itemconfigure(ch["tick"], state="normal" if on else "hidden")
+
+    def _place_check(self, key, x, y):
+        ch = self._checks[key]
+        ch["x"], ch["y"] = x, y
+        c = self.canvas
+        c.coords(ch["box"], x, y - 8, x + 16, y + 8)
+        c.coords(ch["tick"], x + 4, y, x + 7, y + 4, x + 12, y - 4)
+        c.coords(ch["text"], x + 24, y)
 
     # ------------------------------------------------------------ 界面
     def _build_ui(self):
         root = self.root
+        c = tk.Canvas(root, highlightthickness=0, bd=0, bg="#0f172a")
+        self.canvas = c
+        c.pack(fill="both", expand=True)
 
-        header = ttk.Frame(root, padding=(18, 14, 18, 6))
-        header.pack(fill="x")
-        ttk.Label(header, text="老张的屏幕拓展工具", style="Title.TLabel").pack(side="left")
-        self.lbl_head = ttk.Label(header, text="", style="Sub.TLabel")
-        self.lbl_head.pack(side="right", pady=(6, 0))
+        # 1) 背景图（始终在最底层）2) 半透明玻璃卡片层
+        self._bg = _Background(c)
+        self._glass_item = c.create_image(0, 0, anchor="nw")
+        self._glass_photo = None
+        self._panel_rects: list = []
+        self._sub_rects: list = []
+        self._usb_btn_rect = None
+        self._qr_back_rect = None
+        self._qr_pos = (0, 0)
+        self._L = (0, 0)
+        self._R = (0, 0)
+        self._S = (0, 0)
+        self._RW = 500
+        self._w, self._h = 0, 0
 
-        body = ttk.Frame(root, padding=(18, 6, 18, 6))
-        body.pack(fill="both", expand=True)
-        body.columnconfigure(0, weight=0)
-        body.columnconfigure(1, weight=1)
-        body.rowconfigure(0, weight=1)
+        # 二维码图像（浮在玻璃上）
+        self.qr_item = c.create_image(0, 0, anchor="nw")
 
-        # ---------------- 左：二维码卡片 ----------------
-        left = tk.Frame(body, bg=CARD, highlightthickness=1, highlightbackground="#e5e7eb", bd=0)
-        left.grid(row=0, column=0, sticky="nsew", padx=(0, 14))
+        # ---- 顶栏 ----
+        self.t_title = self._mktext("老张的屏幕拓展工具", 26, 36, font=(FONT, 14, "bold"), fill=TEXT)
+        self.t_head = self._mktext("", 220, 37, font=(FONT, 9), fill=SUB)
+        self.t_bg_pick = self._mklink("更换背景图", 0, 36, self._choose_bg, anchor="e")
+        self.t_bg_reset = self._mklink("恢复默认", 0, 36, self._reset_bg, anchor="e")
+        self.t_glass_link = self._mklink("内容透明", 0, 36, self._glass_popup, anchor="e")
 
-        tk.Label(left, text="手机扫码连接", bg=CARD, fg=FG, font=("Microsoft YaHei UI", 11, "bold")).pack(pady=(16, 2))
-        tk.Label(left, text="WiFi：手机与电脑连同一个网络", bg=CARD, fg=SUB, font=("Microsoft YaHei UI", 8)).pack()
+        # ---- 左：扫码卡片 ----
+        self.t_l_title = self._mktext("手机扫码连接", 0, 0, font=(FONT, 12, "bold"), fill=TEXT, anchor="center")
+        self.t_l_sub = self._mktext("WiFi：手机与电脑连同一个网络", 0, 0, font=(FONT, 9), fill=SUB, anchor="center")
+        self.t_url = self._mktext("", 0, 0, font=(MONO, 9, "bold"), fill=LINK, anchor="center")
+        self._link_items.add(self.t_url)
+        c.tag_bind(self.t_url, "<Button-1>", lambda e: self._copy_url())
+        self.t_token = self._mktext("", 0, 0, font=(MONO, 9), fill=SUB, anchor="center")
+        self.t_addr = self._mktext("网络地址", 0, 0, font=(FONT, 9), fill=SUB)
+        self.t_usb_title = self._mktext("USB 有线连接（Android）", 0, 0, font=(FONT, 9, "bold"), fill=TEXT)
+        self.t_usb_status = self._mktext("未建立 USB 隧道", 0, 0, font=(FONT, 8), fill=SUB, anchor="nw", width=280)
+        self.t_usb_btn = self._mktext("建立 USB 隧道（adb reverse）", 0, 0, font=(FONT, 10, "bold"),
+                                      fill=WHITE, anchor="center")
 
-        self.lbl_qr = tk.Label(left, bg="white", bd=0)
-        self.lbl_qr.pack(padx=18, pady=10)
-
-        self.lbl_url = tk.Label(left, text="", bg=CARD, fg=ACCENT, font=("Consolas", 10, "bold"), cursor="hand2")
-        self.lbl_url.pack(padx=10)
-        self.lbl_url.bind("<Button-1>", lambda e: self._copy_url())
-
-        self.lbl_token = tk.Label(left, text="", bg=CARD, fg=SUB, font=("Consolas", 9))
-        self.lbl_token.pack(pady=(2, 0))
-
-        row = tk.Frame(left, bg=CARD)
-        row.pack(pady=(8, 4))
-        tk.Label(row, text="网络地址", bg=CARD, fg=SUB, font=("Microsoft YaHei UI", 9)).pack(side="left", padx=(0, 6))
-        self.cmb_ip = ttk.Combobox(row, state="readonly", width=16, font=("Consolas", 9))
-        self.cmb_ip.pack(side="left")
+        # 下拉框（原生控件浮在玻璃上）
+        self.cmb_ip = ttk.Combobox(c, state="readonly", font=(FONT, 9))
         self.cmb_ip.bind("<<ComboboxSelected>>", self._on_ip_change)
+        self.win_ip = c.create_window(0, 0, anchor="nw", window=self.cmb_ip)
         self._fill_ips()
 
-        self.var_disc = tk.BooleanVar(value=bool(self.state.discovery_enabled))
-        self.chk_disc = ttk.Checkbutton(left, text="同一局域网自动发现并连接（免扫码）", variable=self.var_disc,
-                                        command=self._on_disc_toggle, style="Card.TCheckbutton")
-        self.chk_disc.pack(anchor="w", padx=18, pady=(6, 0))
+        self._make_check("disc", 40, 40, "同一局域网自动发现并连接（免扫码）",
+                         bool(self.state.discovery_enabled), self._on_disc_toggle)
 
-        # USB 区块
-        usb_box = tk.Frame(left, bg="#f8fafc", highlightthickness=1, highlightbackground="#e5e7eb")
-        usb_box.pack(fill="x", padx=14, pady=(8, 14))
-        tk.Label(usb_box, text="USB 有线连接（Android）", bg="#f8fafc", fg=FG, font=("Microsoft YaHei UI", 9, "bold")).pack(anchor="w", padx=10, pady=(8, 0))
-        self.lbl_usb = tk.Label(usb_box, text="未建立 USB 隧道", bg="#f8fafc", fg=SUB, font=("Microsoft YaHei UI", 8),
-                                wraplength=260, justify="left")
-        self.lbl_usb.pack(anchor="w", padx=10, pady=(2, 4))
-        self.btn_usb = ttk.Button(usb_box, text="建立 USB 隧道（adb reverse）", command=self._on_usb, style="Accent.TButton")
-        self.btn_usb.pack(fill="x", padx=10, pady=(0, 10))
-
-        # ---------------- 右：设置 + 状态 ----------------
-        right = ttk.Frame(body)
-        right.grid(row=0, column=1, sticky="nsew")
-        right.columnconfigure(0, weight=1)
-        right.rowconfigure(0, weight=1)
-
-        card = tk.Frame(right, bg=CARD, highlightthickness=1, highlightbackground="#e5e7eb")
-        card.grid(row=0, column=0, sticky="nsew")
-        card.columnconfigure(1, weight=1)
-
-        tk.Label(card, text="画面与性能", bg=CARD, fg=FG, font=("Microsoft YaHei UI", 11, "bold")).grid(
-            row=0, column=0, columnspan=2, sticky="w", padx=16, pady=(14, 8))
-
-        def label(text, r):
-            tk.Label(card, text=text, bg=CARD, fg=SUB, font=("Microsoft YaHei UI", 9)).grid(
-                row=r, column=0, sticky="w", padx=(16, 10), pady=6)
-
-        label("采集屏幕", 1)
-        self.cmb_mon = ttk.Combobox(card, state="readonly", font=("Microsoft YaHei UI", 9))
-        self.cmb_mon.grid(row=1, column=1, sticky="ew", padx=(0, 16), pady=6)
-        self._fill_monitors()
+        # ---- 右：设置卡片 ----
+        self.t_r_title = self._mktext("画面与性能", 0, 0, font=(FONT, 12, "bold"), fill=TEXT)
+        self.t_r_hint = self._mktext("修改后立即生效，无需重连", 0, 0, font=(FONT, 8), fill=SUB, anchor="e")
+        self.t_mon_label = self._mktext("采集屏幕", 0, 0, font=(FONT, 9), fill=SUB)
+        self.cmb_mon = ttk.Combobox(c, state="readonly", font=(FONT, 9))
         self.cmb_mon.bind("<<ComboboxSelected>>", self._on_monitor_change)
+        self.win_mon = c.create_window(0, 0, anchor="nw", window=self.cmb_mon)
+        self._fill_monitors()
 
-        label("输出宽度", 2)
-        self.cmb_w = ttk.Combobox(card, state="readonly", font=("Microsoft YaHei UI", 9),
+        self.t_disp = self._mktext("", 0, 0, font=(FONT, 8), fill=SUB)
+        self.t_set_link = self._mklink("打开显示设置", 0, 0, self._open_display_settings)
+        self.t_ext_link = self._mklink("切为扩展模式", 0, 0, self._extend_mode)
+
+        self.t_w_label = self._mktext("输出宽度", 0, 0, font=(FONT, 9), fill=SUB)
+        self.cmb_w = ttk.Combobox(c, state="readonly", font=(FONT, 9),
                                   values=["854 (省流量)", "1024", "1280 (推荐)", "1600", "1920 (高清)", "2560"])
         self.cmb_w.current(2)
-        self.cmb_w.grid(row=2, column=1, sticky="ew", padx=(0, 16), pady=6)
         self.cmb_w.bind("<<ComboboxSelected>>", self._on_width_change)
+        self.win_w = c.create_window(0, 0, anchor="nw", window=self.cmb_w)
 
-        label("帧率 FPS", 3)
-        self.cmb_fps = ttk.Combobox(card, state="readonly", font=("Microsoft YaHei UI", 9),
+        self.t_fps_label = self._mktext("帧率 FPS", 0, 0, font=(FONT, 9), fill=SUB)
+        self.cmb_fps = ttk.Combobox(c, state="readonly", font=(FONT, 9),
                                     values=["自动（跟随设备上限）", "30", "45", "60", "90", "120", "144"])
-        cur_fps = self.state.params.fps
-        if cur_fps and cur_fps > 0:
-            vals = list(self.cmb_fps["values"])
-            self.cmb_fps.current(vals.index(str(cur_fps)) if str(cur_fps) in vals else 1)
+        cur_fps = getattr(self.state.params, "fps", 0) or 0
+        vals = list(self.cmb_fps["values"])
+        if cur_fps and str(cur_fps) in vals:
+            self.cmb_fps.current(vals.index(str(cur_fps)))
         else:
             self.cmb_fps.current(0)
-        self.cmb_fps.grid(row=3, column=1, sticky="ew", padx=(0, 16), pady=6)
         self.cmb_fps.bind("<<ComboboxSelected>>", self._on_fps_change)
+        self.win_fps = c.create_window(0, 0, anchor="nw", window=self.cmb_fps)
 
-        label("画质", 4)
-        qrow = tk.Frame(card, bg=CARD)
-        qrow.grid(row=4, column=1, sticky="ew", padx=(0, 16), pady=6)
-        qrow.columnconfigure(0, weight=1)
-        self.var_q = tk.IntVar(value=self.state.params.quality)
-        self.scale_q = tk.Scale(qrow, from_=20, to=95, orient="horizontal", variable=self.var_q,
-                                showvalue=True, bg=CARD, highlightthickness=0, troughcolor="#e5e7eb",
-                                activebackground=ACCENT, length=220, command=self._on_quality_change)
-        self.scale_q.grid(row=0, column=0, sticky="ew")
-        self.lbl_q_hint = tk.Label(qrow, text="均衡", bg=CARD, fg=SUB, font=("Microsoft YaHei UI", 8), width=6)
-        self.lbl_q_hint.grid(row=0, column=1, padx=(4, 0))
+        self.t_q_label = self._mktext("画质", 0, 0, font=(FONT, 9), fill=SUB)
+        self.t_qhint = self._mktext(self._quality_hint(self._quality), 0, 0, font=(FONT, 8), fill=SUB, anchor="e")
 
-        self.var_auto = tk.BooleanVar(value=True)
-        self.chk_auto = ttk.Checkbutton(card, text="自动画质（网络卡顿时自动降画质）", variable=self.var_auto,
-                                        command=self._on_auto_change, style="Card.TCheckbutton")
-        self.chk_auto.grid(row=5, column=0, columnspan=2, sticky="w", padx=16, pady=(2, 6))
+        # 画质滑块（矢量元素，透明无底色）
+        self.sl_trough = c.create_line(0, 0, 1, 0, width=6, fill="#cbd5e1", capstyle="round")
+        self.sl_active = c.create_line(0, 0, 1, 0, width=6, fill="#2563eb", capstyle="round")
+        self.sl_knob = c.create_oval(0, 0, 1, 1, fill="#ffffff", outline="#2563eb", width=2)
 
-        self.var_input = tk.BooleanVar(value=True)
-        self.chk_input = ttk.Checkbutton(card, text="允许手机触控 / 键盘反向控制电脑", variable=self.var_input,
-                                         command=self._on_input_toggle, style="Card.TCheckbutton")
-        self.chk_input.grid(row=6, column=0, columnspan=2, sticky="w", padx=16, pady=(0, 2))
+        self._make_check("auto", 40, 40, "自动画质（网络卡顿时自动降画质）",
+                         bool(getattr(self.state.params, "auto_quality", True)), self._on_auto_change)
+        self._make_check("input", 40, 40, "允许手机触控 / 键盘反向控制电脑", True, self._on_input_toggle)
 
-        # 扩展屏提示 + 快捷入口
-        disp_row = tk.Frame(card, bg=CARD)
-        disp_row.grid(row=7, column=0, columnspan=2, sticky="w", padx=16, pady=(0, 10))
-        self.lbl_disp = tk.Label(disp_row, text="", bg=CARD, fg=SUB, font=("Microsoft YaHei UI", 8),
-                                 justify="left")
-        self.lbl_disp.pack(side="left")
-        self.lbl_disp_link = tk.Label(disp_row, text=" 打开显示设置", bg=CARD, fg=ACCENT,
-                                      font=("Microsoft YaHei UI", 8), cursor="hand2")
-        self.lbl_disp_link.pack(side="left")
-        self.lbl_disp_link.bind("<Button-1>", lambda e: self._open_display_settings())
-        self.lbl_ext_link = tk.Label(disp_row, text="", bg=CARD, fg=ACCENT,
-                                     font=("Microsoft YaHei UI", 8), cursor="hand2")
-        self.lbl_ext_link.pack(side="left")
-        self.lbl_ext_link.bind("<Button-1>", lambda e: self._extend_mode())
-        self._update_display_hint()
+        # ---- 实时状态 ----
+        self.t_s_title = self._mktext("实时状态", 0, 0, font=(FONT, 12, "bold"), fill=TEXT)
+        self.stat_items: dict[str, tuple] = {}
+        for key, title in (("clients", "在线设备"), ("fps", "采集帧率"), ("target", "目标帧率"),
+                           ("res", "画面尺寸"), ("encode", "编码耗时"), ("traffic", "发送帧率")):
+            tt = self._mktext(title, 0, 0, font=(FONT, 8), fill=SUB)
+            vv = self._mktext("-", 0, 0, font=(MONO, 11, "bold"), fill=TEXT)
+            self.stat_items[key] = (tt, vv)
 
-        # 实时状态卡片
-        stat = tk.Frame(right, bg=CARD, highlightthickness=1, highlightbackground="#e5e7eb")
-        stat.grid(row=1, column=0, sticky="ew", pady=(12, 0))
-        stat.columnconfigure((0, 1, 2), weight=1)
-        tk.Label(stat, text="实时状态", bg=CARD, fg=FG, font=("Microsoft YaHei UI", 11, "bold")).grid(
-            row=0, column=0, columnspan=3, sticky="w", padx=16, pady=(12, 4))
+        # ---- 底部提示 ----
+        self.t_foot = self._mktext("提示：手机与电脑需在同一局域网；USB 连接请先在手机上开启「USB 调试」并允许本机。",
+                                   0, 0, font=(FONT, 9), fill=SUB, anchor="center", width=760)
 
-        self.stat_labels: dict[str, tk.Label] = {}
-        items = [("clients", "在线设备"), ("fps", "采集帧率"), ("target", "目标帧率"),
-                 ("res", "画面尺寸"), ("encode", "编码耗时"), ("traffic", "发送帧率")]
-        for i, (key, title) in enumerate(items):
-            box = tk.Frame(stat, bg="#f8fafc", highlightthickness=1, highlightbackground="#eef0f3")
-            r, c = 1 + i // 3, i % 3
-            box.grid(row=r, column=c, sticky="ew", padx=(12 if c == 0 else 4, 12 if c == 2 else 4), pady=4)
-            tk.Label(box, text=title, bg="#f8fafc", fg=SUB, font=("Microsoft YaHei UI", 8)).pack(anchor="w", padx=8, pady=(6, 0))
-            v = tk.Label(box, text="-", bg="#f8fafc", fg=FG, font=("Consolas", 12, "bold"))
-            v.pack(anchor="w", padx=8, pady=(0, 6))
-            self.stat_labels[key] = v
-
-        # 底部提示
-        foot = ttk.Frame(root, padding=(18, 4, 18, 10))
-        foot.pack(fill="x")
-        self.lbl_foot = ttk.Label(foot, text="提示：手机与电脑需在同一局域网；USB 连接请先在手机上开启「USB 调试」并允许本机。", style="Sub.TLabel")
-        self.lbl_foot.pack(side="left")
+        # ---- 事件 ----
+        c.bind("<Configure>", self._on_canvas_configure)
+        c.bind("<Button-1>", self._on_canvas_click)
+        c.bind("<B1-Motion>", self._on_canvas_drag)
+        c.bind("<ButtonRelease-1>", self._on_canvas_release)
+        c.bind("<Motion>", self._on_canvas_motion)
 
         self._last_bytes = 0
         self._last_bytes_t = 0.0
         self._kbps = 0.0
         self._last_sent_total = 0
+
+    @staticmethod
+    def _quality_hint(q: int) -> str:
+        if q < 45:
+            return "省流"
+        if q < 65:
+            return "流畅"
+        if q < 82:
+            return "均衡"
+        return "高清"
+
+    # ------------------------------------------------------------ 背景图 / 玻璃层
+    def _init_bg(self):
+        self.root.update_idletasks()
+        w = max(2, self.canvas.winfo_width())
+        h = max(2, self.canvas.winfo_height())
+        self._bg.size = (w, h)
+        self._load_bg(force=True)
+        self._layout()
+
+    def _load_bg(self, force: bool = False):
+        """读取当前背景（电脑端 / 控制台换了背景后自动跟随）。"""
+        try:
+            info = srv.bg_info()
+            ver = info["version"]
+            if not force and ver == self._bg_version:
+                return
+            self._bg_version = ver
+            self._bg_custom = bool(info["custom"])
+            path = Path(info["path"])
+            if not path.is_file():
+                return
+            w = max(2, self.canvas.winfo_width())
+            h = max(2, self.canvas.winfo_height())
+            self._bg.size = (w, h)
+            ok = self._bg.load(str(path))
+            if ok:
+                print(f"[背景] 已加载{'自定义' if self._bg_custom else '默认'}背景：{path.name}"
+                      f"{'（动图 ' + str(len(self._bg.frames)) + ' 帧）' if self._bg.animated else ''}", flush=True)
+        except Exception as e:  # noqa: BLE001
+            print(f"[背景] 加载失败：{e}", flush=True)
+        self._update_bg_links()
+
+    def _update_bg_links(self):
+        try:
+            self.canvas.itemconfigure(self.t_bg_reset, state="normal" if self._bg_custom else "hidden")
+        except Exception:
+            pass
+
+    def _choose_bg(self):
+        """选择本地图片 / 动图作为背景（jpg / png / gif / webp / bmp）。"""
+        try:
+            path = filedialog.askopenfilename(
+                parent=self.root, title="选择背景图（支持 GIF / WebP 动图）",
+                filetypes=[("图片 / 动图", "*.jpg *.jpeg *.png *.gif *.webp *.bmp *.apng"),
+                           ("所有文件", "*.*")])
+        except Exception:
+            return
+        if not path:
+            return
+        try:
+            data = Path(path).read_bytes()
+            srv.save_bg_bytes(data)
+        except Exception as e:  # noqa: BLE001
+            self._set_foot(f"更换背景失败：{e}")
+            return
+        self._load_bg(force=True)
+        self._set_foot("已更换背景图" + ("（动图播放中）" if self._bg.animated else ""))
+
+    def _reset_bg(self):
+        try:
+            srv.reset_bg()
+        except Exception:
+            pass
+        self._load_bg(force=True)
+        self._set_foot("已恢复默认背景图")
+
+    # ------------------------------------------------------------ 内容透明（玻璃层不透明度）
+    def _apply_glass(self, alpha: float, save: bool = True):
+        self._glass = max(GLASS_MIN, min(GLASS_MAX, float(alpha)))
+        self._render_glass()
+        if save:
+            try:
+                if self._glass_save_job is not None:
+                    self.root.after_cancel(self._glass_save_job)
+            except Exception:
+                pass
+            self._glass_save_job = self.root.after(300, self._save_glass)
+
+    def _save_glass(self):
+        self._glass_save_job = None
+        try:
+            prefs = srv.load_prefs()
+            prefs["glass_alpha"] = round(self._glass, 2)
+            srv.save_prefs(prefs)
+        except Exception:
+            pass
+
+    def _glass_popup(self):
+        """内容透明调节：只调卡片 / 面板的半透明度，背景图始终完整显示；窗口不透明。"""
+        win = self._glass_win
+        if win is not None and win.winfo_exists():
+            win.lift()
+            return
+        win = tk.Toplevel(self.root)
+        self._glass_win = win
+        win.title("主界面内容透明化")
+        win.configure(bg="#121722")
+        win.resizable(False, False)
+        try:
+            win.transient(self.root)
+        except Exception:
+            pass
+        ico = _asset_path("icon.ico")
+        if os.path.exists(ico):
+            try:
+                win.iconbitmap(default=ico)
+            except Exception:
+                pass
+
+        tk.Label(win, text="主界面内容透明化", bg="#121722", fg="#f3f4f6",
+                 font=(FONT, 11, "bold")).pack(padx=20, pady=(14, 2))
+        tk.Label(win, text="只让卡片 / 面板半透明，背景图始终完整显示；窗口本身不透明",
+                 bg="#121722", fg="#9ca3af", font=(FONT, 8)).pack(padx=20, pady=(0, 8))
+
+        pct_var = tk.IntVar(value=int(round(self._glass * 100)))
+        val_lbl = tk.Label(win, text=f"面板不透明度 {pct_var.get()}%（越低背景越清楚）",
+                           bg="#121722", fg="#bfdbfe", font=("Consolas", 10, "bold"))
+        val_lbl.pack(padx=20, pady=(2, 0))
+
+        def on_move(v=None):
+            p = max(int(GLASS_MIN * 100), min(int(GLASS_MAX * 100), int(float(v))))
+            val_lbl.configure(text=f"面板不透明度 {p}%（越低背景越清楚）")
+            self._apply_glass(p / 100.0)
+
+        scale = tk.Scale(win, from_=int(GLASS_MIN * 100), to=int(GLASS_MAX * 100), orient="horizontal",
+                         variable=pct_var, showvalue=False, length=250, resolution=1, command=on_move,
+                         bg="#121722", fg="#e5e7eb", troughcolor="#334155", highlightthickness=0,
+                         activebackground="#60a5fa", sliderrelief="flat", bd=0)
+        scale.pack(padx=20, pady=(2, 6))
+
+        btns = tk.Frame(win, bg="#121722")
+        btns.pack(padx=20, pady=(0, 12))
+        for text, pct in (("很透 25%", 25), ("半透 40%", 40), ("默认 55%", 55), ("不透明 90%", 90)):
+            def pick(p=pct):
+                pct_var.set(p)
+                on_move(p)
+            tk.Button(btns, text=text, command=pick, bg="#1f2937", fg="#e5e7eb", activebackground="#374151",
+                      activeforeground="#ffffff", relief="flat", bd=0, padx=6, pady=4,
+                      font=(FONT, 8), cursor="hand2").pack(side="left", padx=2)
+        tk.Label(win, text="提示：顶栏点「内容透明」随时再调；设置会自动记住",
+                 bg="#121722", fg="#6b7280", font=(FONT, 8)).pack(padx=20, pady=(0, 12))
+
+        win.update_idletasks()
+        try:
+            rx = self.root.winfo_rootx() + self.root.winfo_width() - win.winfo_reqwidth() - 10
+            ry = self.root.winfo_rooty() + 62
+            win.geometry(f"+{max(0, rx)}+{max(0, ry)}")
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------ 布局 & 渲染
+    def _on_canvas_configure(self, _e=None):
+        w = self.canvas.winfo_width()
+        h = self.canvas.winfo_height()
+        if w < 50 or h < 50:
+            return
+        if self._layout_job is not None:
+            try:
+                self.canvas.after_cancel(self._layout_job)
+            except Exception:
+                pass
+        self._layout_job = self.canvas.after(40, self._layout)
+        if self._bg.frames and self._bg.size != (w, h):
+            if self._bg_size_job is not None:
+                try:
+                    self.canvas.after_cancel(self._bg_size_job)
+                except Exception:
+                    pass
+            self._bg_size_job = self.canvas.after(170, lambda: self._apply_bg_size(w, h))
+
+    def _apply_bg_size(self, w: int, h: int):
+        self._bg_size_job = None
+        if w < 50 or h < 50:
+            return
+        if not self._bg.frames:
+            self._bg.size = (w, h)
+            self._load_bg(force=True)
+        else:
+            self._bg.resize(w, h)
+
+    def _layout(self):
+        self._layout_job = None
+        c = self.canvas
+        w, h = c.winfo_width(), c.winfo_height()
+        if w < 50 or h < 50:
+            return
+        self._w, self._h = w, h
+        lx, ly = 18, self.TOP
+        rx = lx + self.LEFT_W + self.GAP
+        rw = max(300, w - rx - 18)
+        ry = ly
+        sx, sy = rx, ry + self.RIGHT_H + self.GAP
+        self._L = (lx, ly)
+        self._R = (rx, ry)
+        self._S = (sx, sy)
+        self._RW = rw
+
+        # ---- 面板 / 子面板矩形（玻璃覆盖层用）----
+        self._panel_rects = [
+            (12, 10, w - 12, 60, 14),                                   # 顶栏
+            (lx, ly, lx + self.LEFT_W, ly + self.LEFT_H, 18),           # 左卡片
+            (rx, ry, rx + rw, ry + self.RIGHT_H, 18),                   # 右卡片
+            (sx, sy, sx + rw, sy + self.STAT_H, 18),                    # 实时状态
+            (18, h - 38, w - 18, h - 10, 12),                           # 底栏
+        ]
+        qr_x = lx + (self.LEFT_W - self.QR_SIZE) // 2
+        qr_y = ly + 64
+        self._qr_pos = (qr_x, qr_y)
+        self._qr_back_rect = (qr_x - 6, qr_y - 6, qr_x + self.QR_SIZE + 6, qr_y + self.QR_SIZE + 6, 12)
+        self._usb_btn_rect = (lx + 28, ly + 484, lx + self.LEFT_W - 28, ly + 520)
+        self._sub_rects = [self._qr_back_rect, (lx + 14, ly + 416, lx + self.LEFT_W - 14, ly + 530, 12)]
+        col_w = (rw - 40 - 16) // 3
+        for i in range(6):
+            row, col = divmod(i, 3)
+            bx = sx + 20 + col * (col_w + 8)
+            by = sy + 46 + row * 62
+            self._sub_rects.append((bx, by, bx + col_w, by + 54, 10))
+
+        # ---- 顶栏 ----
+        c.coords(self.t_title, 26, 36)
+        tb = c.bbox(self.t_title)
+        self._head_x = (tb[2] + 16) if tb else 220
+        c.coords(self.t_head, self._head_x, 37)
+        pick_x = w - 22
+        reset_x = pick_x - 82
+        c.coords(self.t_bg_pick, pick_x, 36)
+        c.coords(self.t_bg_reset, reset_x, 36)
+        c.coords(self.t_glass_link, reset_x - 80, 36)
+
+        # ---- 左卡片 ----
+        cx = lx + self.LEFT_W // 2
+        c.coords(self.t_l_title, cx, ly + 28)
+        c.coords(self.t_l_sub, cx, ly + 50)
+        c.coords(self.qr_item, qr_x, qr_y)
+        c.coords(self.t_url, cx, ly + 316)
+        c.coords(self.t_token, cx, ly + 336)
+        c.coords(self.t_addr, lx + 22, ly + 366)
+        c.coords(self.win_ip, lx + 96, ly + 350)
+        c.itemconfigure(self.win_ip, width=self.LEFT_W - 96 - 18)
+        self._place_check("disc", lx + 22, ly + 402)
+        c.coords(self.t_usb_title, lx + 28, ly + 437)
+        c.coords(self.t_usb_status, lx + 28, ly + 447)
+        c.itemconfigure(self.t_usb_status, width=self.LEFT_W - 64)
+        bx0, by0, bx1, by1 = self._usb_btn_rect
+        c.coords(self.t_usb_btn, (bx0 + bx1) // 2, (by0 + by1) // 2)
+
+        # ---- 右卡片 ----
+        c.coords(self.t_r_title, rx + 24, ry + 30)
+        c.coords(self.t_r_hint, rx + rw - 24, ry + 31)
+        c.coords(self.t_mon_label, rx + 24, ry + 72)
+        c.coords(self.win_mon, rx + 104, ry + 56)
+        c.itemconfigure(self.win_mon, width=rw - 104 - 24)
+        self._disp_pos = (rx + 24, ry + 108)
+        self._update_display_hint()   # 重新排版提示文字与其后的两个链接
+        c.coords(self.t_w_label, rx + 24, ry + 150)
+        c.coords(self.win_w, rx + 104, ry + 134)
+        c.itemconfigure(self.win_w, width=rw - 104 - 24)
+        c.coords(self.t_fps_label, rx + 24, ry + 192)
+        c.coords(self.win_fps, rx + 104, ry + 176)
+        c.itemconfigure(self.win_fps, width=rw - 104 - 24)
+        c.coords(self.t_q_label, rx + 24, ry + 236)
+        self._slider = (rx + 104, rx + rw - 78, ry + 236)
+        self._slider_hit = (rx + 96, ry + 222, rx + rw - 70, ry + 250)
+        self._place_slider()
+        c.coords(self.t_qhint, rx + rw - 24, ry + 236)
+        self._place_check("auto", rx + 24, ry + 272)
+        self._place_check("input", rx + 24, ry + 302)
+
+        # ---- 实时状态 ----
+        c.coords(self.t_s_title, sx + 24, sy + 28)
+        self._place_stats()
+
+        # ---- 底栏 ----
+        c.coords(self.t_foot, w // 2, h - 24)
+        c.itemconfigure(self.t_foot, width=w - 80)
+
+        # ---- 点击区域 & 玻璃层 ----
+        self._hits = [(bx0, by0, bx1, by1, self._on_usb)]
+        self._render_glass()
+        if os.environ.get("SS_GUI_DEBUG"):
+            print(f"[布局] canvas={w}x{h} left={self._L} right={self._R} stat={self._S} rw={rw} glass={self._glass}", flush=True)
+
+    def _render_glass(self):
+        w, h = self._w, self._h
+        if w < 50 or h < 50 or not self._panel_rects:
+            return
+        # 投影层
+        shadow = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(shadow)
+        for x0, y0, x1, y1, r in self._panel_rects:
+            sd.rounded_rectangle((x0, y0 + 2, x1, y1 + 2), radius=r, fill=(15, 23, 42, 72))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(8))
+        img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        img = Image.alpha_composite(img, shadow)
+        draw = ImageDraw.Draw(img)
+
+        a = max(10, min(245, int(round(255 * self._glass))))
+        # 主面板：半透明白玻璃，背景图完整透出
+        for x0, y0, x1, y1, r in self._panel_rects:
+            draw.rounded_rectangle((x0, y0, x1, y1), radius=r, fill=(255, 255, 255, a),
+                                   outline=(255, 255, 255, min(255, a + 45)), width=1)
+        # 子面板（稍实一点用于分区）
+        sa = max(10, min(235, int(round(255 * min(0.92, self._glass + 0.16)))))
+        for x0, y0, x1, y1, r in self._sub_rects:
+            draw.rounded_rectangle((x0, y0, x1, y1), radius=r, fill=(255, 255, 255, sa),
+                                   outline=(148, 163, 184, 70), width=1)
+        # 蓝色主按钮
+        if self._usb_btn_rect:
+            x0, y0, x1, y1 = self._usb_btn_rect
+            draw.rounded_rectangle((x0, y0, x1, y1), radius=10, fill=(37, 99, 235, 242),
+                                   outline=(59, 130, 246, 255), width=1)
+        try:
+            self._glass_photo = ImageTk.PhotoImage(img)
+            self.canvas.itemconfigure(self._glass_item, image=self._glass_photo)
+        except Exception:
+            pass
+
+    def _place_stats(self):
+        sx, sy = self._S
+        col_w = (self._RW - 40 - 16) // 3
+        for i, key in enumerate(("clients", "fps", "target", "res", "encode", "traffic")):
+            row, col = divmod(i, 3)
+            bx = sx + 20 + col * (col_w + 8)
+            by = sy + 46 + row * 62
+            tt, vv = self.stat_items[key]
+            self.canvas.coords(tt, bx + 10, by + 15)
+            self.canvas.coords(vv, bx + 10, by + 37)
+
+    def _place_slider(self):
+        x0, x1, y = self._slider
+        if x1 <= x0:
+            return
+        frac = max(0.0, min(1.0, (self._quality - 20) / 75.0))
+        kx = x0 + (x1 - x0) * frac
+        c = self.canvas
+        c.coords(self.sl_trough, x0, y, x1, y)
+        c.coords(self.sl_active, x0, y, max(x0 + 0.5, kx), y)
+        c.coords(self.sl_knob, kx - 7, y - 7, kx + 7, y + 7)
+
+    def _place_disp_links(self):
+        pos = getattr(self, "_disp_pos", None)
+        if not pos:
+            return
+        x, y = pos
+        c = self.canvas
+        c.coords(self.t_disp, x, y)
+        bb = c.bbox(self.t_disp)
+        x1 = (bb[2] + 10) if bb else x + 10
+        c.coords(self.t_set_link, x1, y)
+        bb2 = c.bbox(self.t_set_link)
+        x2 = (bb2[2] + 10) if bb2 else x1 + 10
+        c.coords(self.t_ext_link, x2, y)
+
+    # ------------------------------------------------------------ 画布交互
+    def _in_hits(self, x, y):
+        for x0, y0, x1, y1, _cb in self._hits:
+            if x0 <= x <= x1 and y0 <= y <= y1:
+                return True
+        return False
+
+    def _in_slider(self, x, y):
+        h = self._slider_hit
+        if not h:
+            return False
+        return h[0] <= x <= h[2] and h[1] <= y <= h[3]
+
+    def _on_canvas_click(self, e):
+        if self._in_slider(e.x, e.y):
+            self._slider_drag = True
+            self._slider_set_x(e.x)
+            return
+        for x0, y0, x1, y1, cb in self._hits:
+            if x0 <= e.x <= x1 and y0 <= e.y <= y1:
+                cb()
+                return
+
+    def _on_canvas_drag(self, e):
+        if self._slider_drag:
+            self._slider_set_x(e.x)
+
+    def _on_canvas_release(self, _e):
+        self._slider_drag = False
+
+    def _on_canvas_motion(self, e):
+        cur = self.canvas.find_withtag("current")
+        over_link = bool(cur) and cur[0] in self._link_items
+        over = over_link or self._in_hits(e.x, e.y) or self._in_slider(e.x, e.y)
+        want = "hand2" if over else ""
+        if want != self._cursor:
+            self._cursor = want
+            try:
+                self.canvas.configure(cursor=want)
+            except Exception:
+                pass
+
+    def _slider_set_x(self, x):
+        x0, x1, _y = self._slider
+        if x1 <= x0:
+            return
+        frac = max(0.0, min(1.0, (x - x0) / float(x1 - x0)))
+        q = int(round(20 + frac * 75))
+        if q == self._quality:
+            return
+        self._quality = q
+        self._place_slider()
+        self._on_quality_change()
 
     # ------------------------------------------------------------ 数据填充
     def _fill_ips(self):
@@ -369,20 +916,23 @@ class App:
             cur = self._current_monitor()
             cur_obj = mons[cur] if 0 < cur < len(mons) else None
             if real <= 1:
-                self.lbl_disp.configure(text="当前仅 1 块显示器 → 正在镜像主屏。点右侧「一键开启扩展屏」自动装虚拟显示器并切为扩展屏")
-                self.lbl_ext_link.configure(text=" 一键开启扩展屏")
+                hint = "仅 1 块显示器 → 正在镜像主屏；点右侧可一键开启扩展屏"
+                ext = "一键开启扩展屏"
             else:
                 has_ext = any(not m.get("is_primary") for m in mons[1:])
                 if cur_obj is not None and not cur_obj.get("is_primary"):
                     what = "虚拟显示器" if cur_obj.get("virtual") else "外接屏"
-                    self.lbl_disp.configure(text=f"扩展屏已启用（{what}）→ 平板显示独立第二桌面，不再复制主屏")
-                    self.lbl_ext_link.configure(text=" 切为扩展模式")
+                    hint = f"扩展屏已启用（{what}）→ 平板显示独立第二桌面"
+                    ext = "切为扩展模式"
                 elif has_ext:
-                    self.lbl_disp.configure(text=f"已检测到 {real} 块显示器：在「采集屏幕」选「扩展屏」即可投第二桌面")
-                    self.lbl_ext_link.configure(text=" 切为扩展模式")
+                    hint = f"已检测到 {real} 块显示器：选「扩展屏」即可投第二桌面"
+                    ext = "切为扩展模式"
                 else:
-                    self.lbl_disp.configure(text=f"已检测到 {real} 块显示器，但当前处于复制模式")
-                    self.lbl_ext_link.configure(text=" 切为扩展模式")
+                    hint = f"已检测到 {real} 块显示器，但当前处于复制模式"
+                    ext = "切为扩展模式"
+            self.canvas.itemconfigure(self.t_disp, text=hint)
+            self.canvas.itemconfigure(self.t_ext_link, text=ext)
+            self._place_disp_links()
         except Exception:
             pass
 
@@ -395,11 +945,12 @@ class App:
 
     def _extend_mode(self):
         """一键开启扩展屏：缺虚拟显示器则自动安装驱动，切为扩展模式并自动把采集源切到扩展屏。"""
-        if getattr(self, "_ext_busy", False):
+        if self._ext_busy:
             return
         self._ext_busy = True
-        self.lbl_ext_link.configure(text=" 正在开启扩展屏…")
-        self.lbl_foot.configure(text="正在准备扩展屏（首次会自动安装虚拟显示器驱动，需要几秒钟）…")
+        self.canvas.itemconfigure(self.t_ext_link, text="正在开启扩展屏…")
+        self._place_disp_links()
+        self._set_foot("正在准备扩展屏（首次会自动安装虚拟显示器驱动，需要几秒钟）…")
 
         def work():
             try:
@@ -427,36 +978,55 @@ class App:
                     except Exception:
                         pass
                 self._fill_monitors()
-                if idx is not None and 0 <= idx < len(self.cmb_mon["values"]):
+                if idx is not None and idx < len(self.cmb_mon["values"]):
                     self.cmb_mon.current(idx)
                 msg = "已开启扩展屏：平板将显示独立的第二桌面（不再复制主屏）"
                 if res.get("installed"):
                     msg = "已安装虚拟显示器并开启扩展屏：平板将显示独立的第二桌面"
                 if res.get("refreshHz"):
                     msg += f"（虚拟屏 {res['refreshHz']}Hz）"
-                self.lbl_foot.configure(text=msg)
+                self._set_foot(msg)
             else:
-                self.lbl_foot.configure(text="开启扩展屏失败：" + str(res.get("message") or "未知错误"))
+                self._set_foot("开启扩展屏失败：" + str(res.get("message") or "未知错误"))
                 self._update_display_hint()
         except Exception:
             pass
 
-    # ------------------------------------------------------------ 事件
+    # ------------------------------------------------------------ 文本设置
+    def _set_foot(self, text: str):
+        try:
+            self.canvas.itemconfigure(self.t_foot, text=text)
+        except Exception:
+            pass
+
+    def _set_usb_msg(self, text: str, fill: str = SUB):
+        try:
+            self.canvas.itemconfigure(self.t_usb_status, text=text, fill=fill)
+        except Exception:
+            pass
+
+    def _set_stat(self, key: str, text: str):
+        try:
+            self.canvas.itemconfigure(self.stat_items[key][1], text=text)
+        except Exception:
+            pass
+
     def _refresh_qr(self):
         url = self.state.wifi_url()
         try:
-            pil = render_qr_pil(url, 300)
+            pil = render_qr_pil(url, self.QR_SIZE)
             self._qr_photo = ImageTk.PhotoImage(pil)
-            self.lbl_qr.configure(image=self._qr_photo)
+            self.canvas.itemconfigure(self.qr_item, image=self._qr_photo)
         except Exception as e:  # noqa: BLE001
-            self.lbl_qr.configure(image="", text=f"二维码生成失败\n{e}")
-        self.lbl_url.configure(text=url)
-        self.lbl_token.configure(text=f"连接口令 {self.state.token}   端口 {self.state.port}")
+            self.canvas.itemconfigure(self.qr_item, image="")
+            self._set_foot(f"二维码生成失败：{e}")
+        self.canvas.itemconfigure(self.t_url, text=url)
+        self.canvas.itemconfigure(self.t_token, text=f"连接口令 {self.state.token}   端口 {self.state.port}")
         if self.state.usb_url:
             self._show_usb_qr()
 
     def _show_usb_qr(self):
-        # USB 二维码用独立小窗口展示，避免撑破主窗口布局
+        # USB 二维码用独立小窗口展示
         if not self.state.usb_url:
             return
         try:
@@ -473,7 +1043,7 @@ class App:
         win = tk.Toplevel(self.root)
         self._usb_win = win
         win.title("USB 扫码连接")
-        win.configure(bg=CARD)
+        win.configure(bg="#ffffff")
         win.resizable(False, False)
         try:
             ico = _asset_path("icon.ico")
@@ -481,19 +1051,19 @@ class App:
                 win.iconbitmap(default=ico)
         except Exception:
             pass
-        tk.Label(win, text="USB 隧道已建立", bg=CARD, fg=FG, font=(FONT, 12, "bold")).pack(padx=22, pady=(16, 2))
-        tk.Label(win, text="手机开启 USB 调试并插线后，扫描下方二维码", bg=CARD, fg=SUB,
+        tk.Label(win, text="USB 隧道已建立", bg="#ffffff", fg=TEXT, font=(FONT, 12, "bold")).pack(padx=22, pady=(16, 2))
+        tk.Label(win, text="手机开启 USB 调试并插线后，扫描下方二维码", bg="#ffffff", fg=SUB,
                  font=(FONT, 9)).pack(padx=22)
         self._lbl_usb_qr = tk.Label(win, image=self._usb_photo, bg="white")
         self._lbl_usb_qr.pack(padx=22, pady=10)
-        self._lbl_usb_url = tk.Label(win, text=self.state.usb_url, bg=CARD, fg=ACCENT,
+        self._lbl_usb_url = tk.Label(win, text=self.state.usb_url, bg="#ffffff", fg=LINK,
                                      font=("Consolas", 9))
         self._lbl_usb_url.pack(padx=14)
-        tk.Label(win, text=f"或在手机端手动输入 127.0.0.1:{self.state.port}", bg=CARD, fg=SUB,
+        tk.Label(win, text=f"或在手机端手动输入 127.0.0.1:{self.state.port}", bg="#ffffff", fg=SUB,
                  font=(FONT, 9)).pack(padx=22, pady=(4, 14))
         win.update_idletasks()
         self.root.update_idletasks()
-        rw = self.root.winfo_width() if self.root.winfo_width() > 1 else 940
+        rw = self.root.winfo_width() if self.root.winfo_width() > 1 else 960
         rx = self.root.winfo_rootx() + rw + 12
         ry = self.root.winfo_rooty() + 60
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
@@ -507,7 +1077,7 @@ class App:
         try:
             self.root.clipboard_clear()
             self.root.clipboard_append(self.state.wifi_url())
-            self.lbl_foot.configure(text="已复制连接地址到剪贴板")
+            self._set_foot("已复制连接地址到剪贴板")
         except Exception:
             pass
 
@@ -542,39 +1112,33 @@ class App:
         self.server.update_params(fps=fps)
 
     def _on_disc_toggle(self):
-        on = bool(self.var_disc.get())
+        on = bool(self._checks["disc"]["on"])
         self.server.set_discovery(enabled=on, auto_pair=on)
-        self.lbl_foot.configure(text=("已开启同一局域网自动发现：手机 App 打开后会自动列出本机"
-                                      if on else "已关闭局域网自动发现（仍可扫码或手输地址连接）"))
+        self._set_foot("已开启同一局域网自动发现：手机 App 打开后会自动列出本机"
+                       if on else "已关闭局域网自动发现（仍可扫码或手输地址连接）")
 
-    def _on_quality_change(self, _v=None):
-        q = int(self.var_q.get())
+    def _on_quality_change(self, *_a):
+        q = int(self._quality)
         self.server.update_params(quality=q)
-        if q < 45:
-            hint = "省流"
-        elif q < 65:
-            hint = "流畅"
-        elif q < 82:
-            hint = "均衡"
-        else:
-            hint = "高清"
         try:
-            self.lbl_q_hint.configure(text=hint)
+            self.canvas.itemconfigure(self.t_qhint, text=self._quality_hint(q))
         except Exception:
             pass
 
     def _on_auto_change(self):
-        self.server.update_params(auto_quality=bool(self.var_auto.get()))
+        on = bool(self._checks["auto"]["on"])
+        self.server.update_params(auto_quality=on)
 
     def _on_input_toggle(self):
-        self.server.set_input_enabled(bool(self.var_input.get()))
+        on = bool(self._checks["input"]["on"])
+        self.server.set_input_enabled(on)
 
     def _on_usb(self):
         if self._usb_busy:
             return
         self._usb_busy = True
-        self.btn_usb.configure(state="disabled", text="正在检测设备…")
-        self.lbl_usb.configure(text="正在执行 adb reverse …", fg=WARN)
+        self.canvas.itemconfigure(self.t_usb_btn, text="正在检测设备…")
+        self._set_usb_msg("正在执行 adb reverse …", WARN)
 
         def work():
             res = adb_bridge.setup_reverse(self.state.port)
@@ -584,34 +1148,33 @@ class App:
 
     def _on_usb_done(self, res: dict):
         self._usb_busy = False
-        self.btn_usb.configure(state="normal", text="重新建立 USB 隧道（adb reverse）")
+        self.canvas.itemconfigure(self.t_usb_btn, text="重新建立 USB 隧道（adb reverse）")
         self.state.usb_status = res
         if res.get("ok"):
             self.state.usb_url = self.state.usb_url_str()
-            self.lbl_usb.configure(text=res.get("message", "USB 隧道已建立"), fg=OK)
+            self._set_usb_msg(res.get("message", "USB 隧道已建立"), OK)
             self._show_usb_qr()
-            self.lbl_foot.configure(text="USB 隧道已建立：手机插线后扫描左侧 USB 二维码，或地址栏填 127.0.0.1:%d" % self.state.port)
+            self._set_foot("USB 隧道已建立：手机插线后扫描 USB 二维码，或地址栏填 127.0.0.1:%d" % self.state.port)
         else:
             self.state.usb_url = None
-            self.lbl_usb.configure(text=res.get("message", "USB 隧道建立失败"), fg=ERR)
+            self._set_usb_msg(res.get("message", "USB 隧道建立失败"), ERR)
 
     # ------------------------------------------------------------ 定时刷新
     def _tick(self):
         try:
             st = self.state
             n = len(st.clients)
-            self.lbl_head.configure(text=f"在线设备 {n}   端口 {st.port}   口令 {st.token}")
-            self.stat_labels["clients"].configure(text=str(n))
+            self.canvas.itemconfigure(self.t_head, text=f"在线设备 {n}   端口 {st.port}   口令 {st.token}")
+            self._set_stat("clients", str(n))
 
             prod = st.producer
             if prod is not None:
                 s = prod.stats
-                self.stat_labels["fps"].configure(text=f"{s.get('fps', 0):.0f}")
+                self._set_stat("fps", f"{s.get('fps', 0):.0f}")
                 auto_fps = bool(s.get("auto_fps", True))
-                self.stat_labels["target"].configure(
-                    text=f"{s.get('target_fps', 0):.0f}" + (" 自动" if auto_fps else " 固定"))
-                self.stat_labels["res"].configure(text=f"{s.get('width', 0)}x{s.get('height', 0)}")
-                self.stat_labels["encode"].configure(text=f"{s.get('encode_ms', 0):.1f}ms")
+                self._set_stat("target", f"{s.get('target_fps', 0):.0f}" + (" 自动" if auto_fps else " 固定"))
+                self._set_stat("res", f"{s.get('width', 0)}x{s.get('height', 0)}")
+                self._set_stat("encode", f"{s.get('encode_ms', 0):.1f}ms")
                 sent_total = sum(c.sent for c in st.clients) if st.clients else 0
                 now = time.time()
                 if self._last_bytes_t and now > self._last_bytes_t:
@@ -620,9 +1183,15 @@ class App:
                     self._kbps = d / dt  # 每秒成功发出的帧数
                 self._last_sent_total = sent_total
                 self._last_bytes_t = now
-                self.stat_labels["traffic"].configure(text=f"{self._kbps:.0f} fps")
+                self._set_stat("traffic", f"{self._kbps:.0f} fps")
             else:
-                self.stat_labels["fps"].configure(text="-")
+                self._set_stat("fps", "-")
+        except Exception:
+            pass
+        try:
+            # 控制台 / 其他入口换了背景图后，桌面窗口自动同步
+            if srv.bg_info()["version"] != self._bg_version:
+                self._load_bg()
         except Exception:
             pass
         if self.root.winfo_exists():
@@ -631,6 +1200,7 @@ class App:
     def _on_close(self):
         try:
             had_usb = bool(self.state.usb_url)
+            self._bg.stop()
             self.server.stop()
             if had_usb:
                 adb_bridge.teardown_reverse(self.state.port)

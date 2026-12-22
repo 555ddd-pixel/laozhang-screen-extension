@@ -8,6 +8,10 @@
 
 <p><img src="docs/screenshots/panel.png" width="720" alt="网页控制台"></p>
 
+<p><img src="docs/screenshots/mobile.png" width="720" alt="手机端页面（背景图 + 半透明毛玻璃）"></p>
+
+> 1.4.0 新增：**可换背景图（默认内置背景，可从相册/文件换图，支持 GIF 动图）** + **内容透明化**（整窗不透明，卡片为半透明玻璃层，完整露出背景图）。
+
 > 原名 SecondScreen / 副屏；协议标识（`app: second-screen`、mDNS `_secondscreen._tcp`）与本机数据目录 `%LOCALAPPDATA%\SecondScreen` 保持不变，以兼容旧版 App 和已保存的偏好。
 
 ```
@@ -35,9 +39,9 @@ laozhang-screen-extension/
 ├─ start_pc.sh               macOS / Linux 启动脚本
 ├─ dist/                     编译成品
 │  ├─ 老张的屏幕拓展工具.exe
-│  │                                   电脑端桌面程序（单文件 v1.3.0，内嵌 adb + 虚拟显示器驱动）
-│  ├─ 老张的屏幕拓展工具-1.3.0-release.apk  Android App（Release 签名，最新）
-│  └─ 老张的屏幕拓展工具-1.3.0-debug.apk    Android App（Debug）
+│  │                                   电脑端桌面程序（单文件 v1.4.0，内嵌 adb + 虚拟显示器驱动）
+│  ├─ 老张的屏幕拓展工具-1.4.0-release.apk  Android App（Release 签名，最新）
+│  └─ 老张的屏幕拓展工具-1.4.0-debug.apk    Android App（Debug）
 ├─ pc/                       电脑端（Python）
 │  ├─ app.py                 桌面程序入口（GUI + 服务一体，打包入口）
 │  ├─ server.py              HTTP + WebSocket 服务、协议、输入事件分发
@@ -115,10 +119,10 @@ python server.py --open-panel
 
 **已编译好的安装包（本机实测构建）：**
 
-- `dist/老张的屏幕拓展工具-1.3.0-release.apk`（Release 签名版，推荐）
-- `dist/老张的屏幕拓展工具-1.3.0-debug.apk`（Debug 版，带调试信息）
+- `dist/老张的屏幕拓展工具-1.4.0-release.apk`（Release 签名版，推荐）
+- `dist/老张的屏幕拓展工具-1.4.0-debug.apk`（Debug 版，带调试信息）
 
-安装：`adb install -r dist/老张的屏幕拓展工具-1.3.0-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
+安装：`adb install -r dist/老张的屏幕拓展工具-1.4.0-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
 
 自己重新编译（本机已验证通过）：
 
@@ -204,6 +208,7 @@ USB 有线（Android）说明：电脑端调用 `adb reverse tcp:9471 tcp:9471`�
 ## 六、通信协议（自描述，便于二次开发）
 
 - `GET /`：手机端页面；`GET /panel`：电脑端控制台；`GET /qr.png?ip=..|?usb=1`：二维码 PNG；`GET /status`：JSON 状态
+- 背景图：`GET /bg`（当前背景，按文件头返回 `image/jpeg|png|gif|webp|bmp`，`?v=` 为版本号可缓存）、`POST /api/bg`（请求体=图片原始字节，≤64MB，头部校验格式，原子写入 `%LOCALAPPDATA%\SecondScreen\background`）、`DELETE /api/bg`（恢复内置默认背景）；`/status` 的 `bg:{custom,version,url}` 供各端轮询版本自动刷新
 - `POST /api/settings`：`{monitor,width,fps,quality,auto_quality,input,ip,discovery,auto_pair}`（`fps=0` 为自动）
 - `POST /api/display-mode`：`{mode: "extend"|"clone"|"internal"|"external"}`。`extend` 会自动保证虚拟显示器可用（未安装时自动装驱动）、切扩展并**自动把采集源切到扩展屏**，返回 `{ok,installed,refreshHz,selectedMonitor,extendedIndex,monitors,params}`；其他模式若当前采的是非主屏则自动回主屏
 - `POST /api/usb`：执行 `adb reverse` 并返回结果
@@ -215,7 +220,7 @@ USB 有线（Android）说明：电脑端调用 `adb reverse tcp:9471 tcp:9471`�
     - `{"t":"text","text":"上屏文字"}`、`{"t":"mod","name":"ctrl","down":true}`、`{"t":"hot","k":"c","mods":["ctrl"]}`、`{"t":"release"}`
     - `{"t":"hello","maxFps":120,"device":"OPPO Pad","screenW":..,"screenH":..}` → 上报设备刷新率上限，服务器回 `{"t":"hello","ok":true,"fps":<目标>,"displayHz":165}`
     - `{"t":"ping","ts":毫秒}` → 服务器回 `pong` 用来算往返延迟
-- 自动发现：UDP 9472 广播 `{"app":"second-screen","t":"discover"}` → 电脑应答 `{"t":"announce","port":9471,"ips":[..],"pair":true,"token":"..","name":"..","ver":"1.3.0"}`；同时以 mDNS 服务类型 `_secondscreen._tcp.local.` 发布（TXT: port/ver/pair/token）
+- 自动发现：UDP 9472 广播 `{"app":"second-screen","t":"discover"}` → 电脑应答 `{"t":"announce","port":9471,"ips":[..],"pair":true,"token":"..","name":"..","ver":"1.4.0"}`；同时以 mDNS 服务类型 `_secondscreen._tcp.local.` 发布（TXT: port/ver/pair/token）
 
 ## 七、测试与验证
 
@@ -301,3 +306,18 @@ SendInput 鼠标移动实测误差 ≤1px。
 - 仓库地址：<https://github.com/555ddd-pixel/laozhang-screen-extension>（GitHub Actions `ios-build.yml` 可在 macOS 上自动构建未签名 ipa）。
 - Release 成品：<https://github.com/555ddd-pixel/laozhang-screen-extension/releases/tag/v1.3.0>（`LaoZhang-Screen-Extension-1.3.0-Windows.exe`、`...-Android-release.apk`、`...-Android-debug.apk`；仓库 `dist/` 内为中文文件名同名文件）。
 - 1.3.0 实测：`tests/exe_110_test.py` **23/23 通过**（新 exe 名、`version=1.3.0`、UDP/mDNS 发现、自动帧率 120Hz、发现开关、display-mode 校验）；`tests/extended_test.py` **20/20 通过**；`tests/smoke_test.py` **13/13 通过**；Android Release APK 重新签名（v2+v3），`aapt2 dump badging` 显示 `versionName='1.3.0' versionCode='3' application-label:'老张的屏幕拓展工具'`；桌面窗口与网页控制台截图见 `docs/screenshots/`。
+
+
+## 十三、1.4.0：可换背景图（支持 GIF 动图）+ 内容透明玻璃卡片
+
+1. **默认背景**：内置 `bg_default.jpg`（1024×1024，来自 Wallpaper Engine 创意工坊图标；`pc/assets/`、`pc/web/`、`android/.../drawable/`、`ios/SecondScreen/` 各一份），首次启动即显示，无需任何配置。
+2. **换背景 / 动图**：电脑桌面窗口右上角「更换背景图 / 恢复默认」；网页控制台与手机页「更换背景图（支持 GIF 动图）」（自选图标或连接卡片底部入口）；Android 工具栏「背景」→ 从相册选图片/动图（`OpenDocument` `image/*`，API 28+ 用 `ImageDecoder` 得到 `AnimatedImageDrawable` 自动播放 GIF/WebP，自定义图复制到 `filesDir/custom_bg`）；iOS 工具栏「背景」→ 相册选图（GIF 由 `UIImage.images` 逐帧 + `CGImageSource` 帧时长播放，存 `Documents/custom_bg`）。
+   - 背景按 **cover 居中裁剪铺满**，窗口缩放/横竖屏切换自动重算；支持 jpg / png / gif / webp / bmp，上限 64MB，非图片数据服务端返回 400。
+   - 网页端自定义背景同时在浏览器 IndexedDB 缓存一份（换图后无需再上传，离线 PWA 也能显示），并与电脑端 `/bg` 版本号联动自动刷新。
+   - 电脑端/Android 端检测到 `/status.bg.version` 变化（或本地重载）时自动热切换背景，不用重启。
+3. **内容透明化（玻璃卡片）**：整窗不再整体透明，改为「背景图 + 半透明白色玻璃层」——桌面窗口用 Pillow 把卡片/子面板/按钮渲染为 RGBA 圆角玻璃（白色透明度由 `glass_alpha` 控制，默认 0.55，范围 0.20–0.90，高斯模糊投影），文字与控件在其上，**背景图完整显示**；点右上角「内容透明」弹滑块与预设（很透 25 / 半透 40 / 默认 55 / 不透明 90），写入 `prefs.json` 的 `glass_alpha` 持久化。网页端 `.card` 改为毛玻璃（`backdrop-filter: blur` + rgba），Android 连接面板 `#C712151B`、iOS 面板 alpha 0.8 同步更通透。
+4. **1.4.0 实测**：
+   - `tests/exe_110_test.py` **30/30 通过**（含新增 5 项：`/bg` 默认 534,096 字节 `image/jpeg`、`status.bg.custom=false`、POST GIF 后 `custom=true` 且 `/bg` 返回 `image/gif` 43 字节原样、DELETE 恢复默认、非图片数据 400；日志出现 `[背景] 已加载默认背景 / 已更新自定义背景图 / 已恢复默认背景图`）。
+   - `tests/extended_test.py` **20/20 通过**、`tests/smoke_test.py` **13/13 通过**。
+   - 桌面端截图验证（`docs/screenshots/gui.png` 默认 55% 玻璃；另测 25% 玻璃 + 4 帧 GIF 动图背景逐帧播放日志 `（动图 4 帧）`）；网页端 `/` 与 `/panel` 截图见 `docs/screenshots/mobile.png`、`docs/screenshots/panel.png`（面板显示「更换背景图（支持 GIF 动图） 当前：默认背景」）。
+   - Android：`assembleDebug`、`assembleRelease`、`lintVitalRelease` 成功，Release APK 已用 `apksigner` 重签（v2+v3 校验通过），`aapt2 dump badging` 显示 `versionName='1.4.0' versionCode='4'`；iOS 端在 Windows 上无法编译，代码按现有结构新增 `Backgrounds.swift` 并接入 `ScreenView`/`ViewController`，需在 macOS 上 `./build_ios.sh` 验证。

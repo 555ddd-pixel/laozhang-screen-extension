@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""针对打包后的 dist/老张的屏幕拓展工具.exe (v1.3.0) 的端到端验收：
+"""针对打包后的 dist/老张的屏幕拓展工具.exe (v1.4.0) 的端到端验收：
 自动帧率 / hello 上限联动 / UDP 发现 / mDNS 发布 / 扩展模式接口 / 固定帧率回退。
 运行: python tests/exe_110_test.py
 """
@@ -105,7 +105,7 @@ async def run_checks():
     async with aiohttp.ClientSession() as sess:
         async with sess.get(base + "/status") as r:
             st = await r.json()
-        check("exe /status 可访问且版本 1.3.0", st.get("version") == "1.3.0", f"version={st.get('version')} port={st.get('port')}")
+        check("exe /status 可访问且版本 1.4.0", st.get("version") == "1.4.0", f"version={st.get('version')} port={st.get('port')}")
         check("自动帧率默认开启 (fps=0)", st.get("stats", {}).get("auto_fps") is True,
               f"target={st.get('stats', {}).get('target_fps')} hz={st.get('displayHz')}")
         check("已上报屏幕刷新率", int(st.get("displayHz") or 0) >= 30, f"displayHz={st.get('displayHz')}")
@@ -113,7 +113,7 @@ async def run_checks():
 
         # UDP
         ann = udp_discover()
-        check("UDP 9472 discover → announce", bool(ann) and ann.get("port") == PORT and ann.get("ver") == "1.3.0",
+        check("UDP 9472 discover → announce", bool(ann) and ann.get("port") == PORT and ann.get("ver") == "1.4.0",
               json.dumps(ann, ensure_ascii=False) if ann else "无应答")
         if ann:
             check("announce 携带 ips / token / name", bool(ann.get("ips")) and bool(ann.get("token")) and bool(ann.get("name")),
@@ -203,8 +203,39 @@ async def run_checks():
             bad = r.status
         check("/api/display-mode 非法参数返回 400", bad == 400, f"status={bad}")
 
+        # 背景图接口：默认 → 上传 GIF → 自定义生效 → 删除恢复默认 → 非法数据 400
+        async with sess.get(base + "/bg") as r:
+            head = await r.read()
+            ct = r.headers.get("Content-Type", "")
+            st_bg = r.status
+        check("GET /bg 默认背景返回图片", st_bg == 200 and ct.startswith("image/") and len(head) > 10000,
+              f"status={st_bg} ct={ct} bytes={len(head)}")
+        check("status.bg 默认未自定义", st.get("bg", {}).get("custom") is False and bool(st.get("bg", {}).get("url")),
+              str(st.get("bg")))
+        gif = (b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff"
+               b"!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")
+        async with sess.post(base + "/api/bg", data=gif) as r:
+            ok_up = r.status == 200
+        async with sess.get(base + "/status") as r:
+            stb = await r.json()
+        async with sess.get(base + "/bg") as r:
+            body = await r.read()
+            ct2 = r.headers.get("Content-Type", "")
+        check("POST /api/bg 上传 GIF 生效", ok_up and stb.get("bg", {}).get("custom") is True
+              and ct2.startswith("image/gif") and body == gif,
+              f"up={ok_up} bg={stb.get('bg')} ct={ct2} bytes={len(body)}")
+        async with sess.delete(base + "/api/bg") as r:
+            ok_del = r.status == 200
+        async with sess.get(base + "/status") as r:
+            stb2 = await r.json()
+        check("DELETE /api/bg 恢复默认", ok_del and stb2.get("bg", {}).get("custom") is False,
+              f"del={ok_del} bg={stb2.get('bg')}")
+        async with sess.post(base + "/api/bg", data=b"not an image at all") as r:
+            bad_bg = r.status
+        check("POST /api/bg 非图片数据返回 400", bad_bg == 400, f"status={bad_bg}")
+
         # 面板/页面仍可访问
-        for path in ("/", "/panel", "/qr.png"):
+        for path in ("/", "/panel", "/qr.png", "/bg", "/static/bg.js"):
             async with sess.get(base + path) as r:
                 await r.read()
                 check(f"GET {path} 200", r.status == 200, f"status={r.status}")
@@ -246,7 +277,7 @@ def main():
             check(f"日志包含: {key}", any(key in ln for ln in tail))
 
     passed = sum(1 for _, ok in results if ok)
-    print(f"\n===== exe 1.3.0 验收: {passed}/{len(results)} 通过 =====")
+    print(f"\n===== exe 1.4.0 验收: {passed}/{len(results)} 通过 =====")
     if passed != len(results):
         sys.exit(2)
 

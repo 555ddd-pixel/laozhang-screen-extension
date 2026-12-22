@@ -34,7 +34,79 @@ from core.capture import (CaptureParams, FrameProducer, display_refresh_rate,  #
 from core.injector import InputInjector  # noqa: E402
 
 WEB_DIR = HERE / "web"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
+
+# 背景图：默认用随包自带的 bg_default.jpg；用户可换成自己的图片 / 动图（gif / webp）
+DEFAULT_BG = HERE / "assets" / "bg_default.jpg"
+BG_MAX_BYTES = 64 * 1024 * 1024
+
+
+def _custom_bg_file() -> Path:
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home())
+    return Path(base) / "SecondScreen" / "background"
+
+
+def _sniff_image_type(data: bytes) -> str | None:
+    """按文件头识别图片/动图类型，只接受常见静态与动图格式。"""
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[:2] == b"BM":
+        return "image/bmp"
+    return None
+
+
+def bg_info() -> dict:
+    """当前背景图：custom=是否用户自定义，version=用于前端刷新的版本号。"""
+    custom = _custom_bg_file()
+    try:
+        if custom.is_file():
+            st = custom.stat()
+            return {"custom": True, "version": f"c{st.st_mtime_ns}", "path": custom}
+    except Exception:
+        pass
+    try:
+        st = DEFAULT_BG.stat()
+        ver = f"d{st.st_mtime_ns}"
+    except Exception:
+        ver = "d0"
+    return {"custom": False, "version": ver, "path": DEFAULT_BG}
+
+
+def bg_public() -> dict:
+    info = bg_info()
+    return {"custom": info["custom"], "version": info["version"], "url": f"/bg?v={info['version']}"}
+
+
+def save_bg_bytes(data: bytes) -> dict:
+    """保存自定义背景（原子写）；返回最新背景信息。"""
+    if not data:
+        raise ValueError("空文件")
+    if len(data) > BG_MAX_BYTES:
+        raise ValueError("文件过大（上限 64MB）")
+    if _sniff_image_type(data) is None:
+        raise ValueError("不支持的图片格式（支持 jpg / png / gif / webp / bmp）")
+    target = _custom_bg_file()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, target)
+    return bg_public()
+
+
+def reset_bg() -> dict:
+    target = _custom_bg_file()
+    try:
+        if target.exists():
+            target.unlink()
+    except Exception:
+        pass
+    return bg_public()
 
 
 
@@ -283,6 +355,7 @@ async def status_handler(request: web.Request) -> web.Response:
         "selectedVirtual": bool(ext_idx is not None and p.monitor == ext_idx),
         "clientCap": state.client_cap,
         "clientsInfo": [{"device": c.device, "maxFps": c.max_fps} for c in state.clients],
+        "bg": bg_public(),
         "discovery": {
             "enabled": bool(state.discovery_enabled),
             "autoPair": bool(state.auto_pair),
@@ -290,6 +363,46 @@ async def status_handler(request: web.Request) -> web.Response:
         },
     }
     return web.json_response(data, headers={"Cache-Control": "no-store"})
+
+
+async def bg_handler(request: web.Request) -> web.StreamResponse:
+    """输出当前背景图（自定义优先，否则内置默认图）；gif / webp 原样输出由浏览器/客户端播放。"""
+    info = bg_info()
+    path: Path = info["path"]
+    if not path.is_file():
+        raise web.HTTPNotFound()
+    ctype = "image/jpeg"
+    try:
+        with open(path, "rb") as f:
+            ctype = _sniff_image_type(f.read(16)) or "image/jpeg"
+    except Exception:
+        pass
+    return web.FileResponse(path, headers={"Cache-Control": "no-store", "Content-Type": ctype})
+
+
+async def bg_upload_handler(request: web.Request) -> web.Response:
+    """上传自定义背景（请求体=图片原始字节）：jpg / png / gif / webp / bmp，gif/webp 可动图。"""
+    if request.content_length is not None and request.content_length > BG_MAX_BYTES:
+        return web.json_response({"ok": False, "error": "文件过大（上限 64MB）"}, status=413)
+    try:
+        data = await request.read()
+    except Exception as e:  # noqa: BLE001
+        return web.json_response({"ok": False, "error": f"读取失败: {e}"}, status=400)
+    try:
+        pub = save_bg_bytes(data)
+    except ValueError as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
+    except Exception as e:  # noqa: BLE001
+        return web.json_response({"ok": False, "error": f"保存失败: {e}"}, status=500)
+    print(f"[背景] 已更新自定义背景图（{len(data)} 字节）", flush=True)
+    return web.json_response({"ok": True, **pub}, headers={"Cache-Control": "no-store"})
+
+
+async def bg_delete_handler(request: web.Request) -> web.Response:
+    """恢复默认背景图。"""
+    pub = reset_bg()
+    print("[背景] 已恢复默认背景图", flush=True)
+    return web.json_response({"ok": True, **pub}, headers={"Cache-Control": "no-store"})
 
 
 async def panel_handler(request: web.Request) -> web.StreamResponse:
@@ -613,6 +726,9 @@ class ScreenServer:
         app.router.add_get("/ws", ws_handler)
         app.router.add_get("/status", status_handler)
         app.router.add_get("/qr.png", qr_handler)
+        app.router.add_get("/bg", bg_handler)
+        app.router.add_post("/api/bg", bg_upload_handler)
+        app.router.add_delete("/api/bg", bg_delete_handler)
         app.router.add_post("/api/settings", settings_handler)
         app.router.add_post("/api/usb", usb_handler)
         app.router.add_post("/api/display-mode", display_mode_handler)

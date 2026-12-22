@@ -15,6 +15,8 @@
 </head>
 <body>
 
+<div id="bg"></div>
+
 <div id="stage">
   <canvas id="screen"></canvas>
 </div>
@@ -39,6 +41,7 @@
   <button type="button" class="tb" data-key="tab">Tab</button>
   <button type="button" class="tb" data-key="enter">Enter</button>
   <button type="button" class="tb" id="btn-full" title="全屏">全屏</button>
+  <button type="button" class="tb" id="btn-bg" title="更换背景图">背景</button>
   <button type="button" class="tb danger" id="btn-disconnect" title="断开">断开</button>
 </div>
 
@@ -59,11 +62,18 @@
       <button type="button" id="btn-cancel" class="ghost hidden">取消重连</button>
     </form>
     <div class="tip">扫描电脑端二维码可自动填入口令与地址</div>
+    <div class="bgrow">
+      <button type="button" id="btn-bg-pick" class="linkbtn">更换背景图</button>
+      <span class="dim">·</span>
+      <button type="button" id="btn-bg-reset" class="linkbtn hidden">恢复默认背景</button>
+    </div>
   </div>
 </div>
 
+<input type="file" id="bg-file" class="hidden" accept="image/*,.gif,.webp,.apng" aria-label="选择背景图">
 <div id="toast" class="toast hidden"></div>
 
+<script src="/static/bg.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
