@@ -530,8 +530,10 @@ final class ViewController: UIViewController, RemoteClientDelegate, UITextFieldD
         toggleKeyboard(false)
         client.disconnect()
         setHud("已断开", color: amber)
+        screenView.clearFrame()
         screenView.statusText = "已断开\n点「连接」重新连接或扫码"
         screenView.resetInput()
+        panel.isHidden = false
     }
 
     private func openScanner() {
@@ -660,11 +662,14 @@ final class ViewController: UIViewController, RemoteClientDelegate, UITextFieldD
             discovery.stop()
         case .disconnected:
             setHud("已断开", color: amber)
+            screenView.clearFrame()
             screenView.statusText = "连接已断开\n点「连接」重新连接，或扫码重连"
             screenView.resetInput()
+            panel.isHidden = false
         case .failed:
             setHud("失败：\(detail)", color: red)
             screenView.statusText = "连接失败：\(detail)\n点「连接」重试，或扫描二维码"
+            screenView.clearFrame()
             screenView.resetInput()
             panel.isHidden = false
         }

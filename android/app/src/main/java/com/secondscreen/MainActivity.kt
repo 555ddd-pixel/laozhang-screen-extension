@@ -143,8 +143,11 @@ class MainActivity : AppCompatActivity(), RemoteClient.Listener {
         btnDisconnect.setOnClickListener {
             client?.disconnect()
             toggleKeyboard(false)
+            modButtons.forEach { it.isSelected = false }
             setHud("已断开", "#F59E0B")
-            screenView.statusText = "已断开\n点击「连接」重新连接或扫码"
+            screenView.clearFrame()
+            screenView.statusText = "已断开\n点「连接」重新连接或扫码"
+            connectPanel.visibility = View.VISIBLE
         }
 
         // ---- 输入法拦截 ----
@@ -453,13 +456,17 @@ class MainActivity : AppCompatActivity(), RemoteClient.Listener {
 
             "disconnected" -> {
                 setHud("已断开", "#F59E0B")
-                screenView.statusText = "连接已断开\n点击「连接」重新连接，或扫码重连"
+                screenView.clearFrame()
+                screenView.statusText = "连接已断开\n点「连接」重新连接，或扫码重连"
                 toggleKeyboard(false)
+                modButtons.forEach { it.isSelected = false }
+                connectPanel.visibility = View.VISIBLE
             }
 
             "failed" -> {
                 setHud("连接失败：$detail", "#EF4444")
-                screenView.statusText = "连接失败：$detail\n点击「连接」重试，或扫描二维码"
+                screenView.clearFrame()
+                screenView.statusText = "连接失败：$detail\n点「连接」重试，或扫描二维码"
                 connectPanel.visibility = View.VISIBLE
             }
         }

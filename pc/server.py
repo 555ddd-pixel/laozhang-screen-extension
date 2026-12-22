@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import collections
 import json
 import os
 import secrets
@@ -28,13 +29,13 @@ from aiohttp import WSMsgType, web
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from core import adb_bridge, discovery, netutil, vdisplay  # noqa: E402
+from core import adb_bridge, discovery, netutil, vdisplay, wan  # noqa: E402
 from core.capture import (CaptureParams, FrameProducer, display_refresh_rate,  # noqa: E402
                           is_virtual_monitor, list_monitors)
 from core.injector import InputInjector  # noqa: E402
 
 WEB_DIR = HERE / "web"
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 
 # 背景图：默认用随包自带的 bg_default.jpg；用户可换成自己的图片 / 动图（gif / webp）
 DEFAULT_BG = HERE / "assets" / "bg_default.jpg"
@@ -204,6 +205,8 @@ class AppState:
         self.discovery_enabled = True
         self.auto_pair = True           # 公告里携带口令：同一局域网免扫码连接
         self.client_cap = 0             # 当前在线设备上报的最大刷新率（0 = 未知）
+        self.remote_active = False      # 外网远程访问已启用 → 敏感接口强制口令校验
+        self.auth_fails: collections.deque = collections.deque()  # 校验失败时间戳（防爆破）
         self.server = None
 
     def discovery_info(self) -> dict:
@@ -361,6 +364,8 @@ async def status_handler(request: web.Request) -> web.Response:
             "autoPair": bool(state.auto_pair),
             "port": discovery.DISCOVERY_PORT if state.discovery_enabled else 0,
         },
+        "remote": state.server.wan.status() if state.server is not None else {},
+        "tokenRequired": bool(state.remote_active),
     }
     return web.json_response(data, headers={"Cache-Control": "no-store"})
 
@@ -412,7 +417,14 @@ async def panel_handler(request: web.Request) -> web.StreamResponse:
 async def qr_handler(request: web.Request) -> web.Response:
     state: AppState = request.app["state"]
     usb = request.query.get("usb") == "1"
-    if usb:
+    remote = request.query.get("remote") == "1"
+    if remote:
+        srv = request.app.get("server")
+        rinfo = srv.wan.status() if srv is not None else {}
+        if not rinfo.get("active") or not rinfo.get("url"):
+            raise web.HTTPNotFound(text="remote access not enabled")
+        url = rinfo["url"]
+    elif usb:
         if not state.usb_url:
             raise web.HTTPNotFound(text="usb tunnel not established")
         url = state.usb_url
@@ -426,6 +438,52 @@ async def qr_handler(request: web.Request) -> web.Response:
     except Exception as e:  # noqa: BLE001
         raise web.HTTPInternalServerError(text=f"qr failed: {e}")
     return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@web.middleware
+async def auth_middleware(request: web.Request, handler):
+    """外网远程访问开启时，除页面/静态资源/背景图外全部要求口令（?token= 或 X-SS-Token）。"""
+    state: AppState | None = request.app.get("state")
+    if state is not None and state.remote_active:
+        path = request.path
+        if path in ("/", "/bg") or path.startswith("/static/"):
+            return await handler(request)
+        token = (request.query.get("token") or request.headers.get("X-SS-Token") or "").strip().upper()
+        if not token or not secrets.compare_digest(token, state.token.upper()):
+            now = time.time()
+            fails = state.auth_fails
+            while fails and now - fails[0] > 60.0:
+                fails.popleft()
+            fails.append(now)
+            if len(fails) > 20:
+                return web.json_response({"ok": False, "error": "口令尝试过于频繁，请 1 分钟后再试"},
+                                         status=429, headers={"Retry-After": "60", "Cache-Control": "no-store"})
+            return web.json_response({"ok": False, "error": "需要连接口令"}, status=403,
+                                     headers={"Cache-Control": "no-store"})
+        state.auth_fails.clear()
+    return await handler(request)
+
+
+async def remote_status_handler(request: web.Request) -> web.Response:
+    srv = request.app.get("server")
+    return web.json_response(srv.wan.status(), headers={"Cache-Control": "no-store"})
+
+
+async def remote_config_handler(request: web.Request) -> web.Response:
+    """开启 / 关闭外网远程访问：{enabled: bool, mode?: "auto"|"cloudflare"|"upnp"}。"""
+    srv: ScreenServer = request.app["server"]
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad json"}, status=400)
+    if not isinstance(data, dict) or "enabled" not in data:
+        return web.json_response({"ok": False, "error": "缺少 enabled"}, status=400)
+    mode = data.get("mode")
+    try:
+        st = srv.wan.configure(bool(data.get("enabled")), mode)
+    except ValueError as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
+    return web.json_response({"ok": True, **st}, headers={"Cache-Control": "no-store"})
 
 
 async def settings_handler(request: web.Request) -> web.Response:
@@ -651,6 +709,17 @@ class ScreenServer:
         self._discovery = discovery.DiscoveryResponder(self.state.discovery_info)
         self._mdns = discovery.MdnsAdvertiser(self.state.discovery_info)
         self._discovery_started = False
+        self.wan = wan.WanManager(
+            self.state.port, self.state.token, lambda: self.state.current_ip,
+            log=lambda msg: print(msg, flush=True),
+            on_active=self._on_wan_active,
+        )
+
+    def _on_wan_active(self, active: bool):
+        self.state.remote_active = bool(active)
+        if not active:
+            self.state.auth_fails.clear()
+        print(f"[远程] 访问校验：{'已开启（敏感接口需口令）' if active else '已关闭'}", flush=True)
 
     # ---- 局域网自动发现 ----
     def start_discovery(self):
@@ -718,7 +787,7 @@ class ScreenServer:
                 pass
 
     async def _serve(self):
-        app = web.Application()
+        app = web.Application(middlewares=[auth_middleware])
         app["state"] = self.state
         app["server"] = self
         app.router.add_get("/", index_handler)
@@ -732,6 +801,8 @@ class ScreenServer:
         app.router.add_post("/api/settings", settings_handler)
         app.router.add_post("/api/usb", usb_handler)
         app.router.add_post("/api/display-mode", display_mode_handler)
+        app.router.add_get("/api/remote", remote_status_handler)
+        app.router.add_post("/api/remote", remote_config_handler)
         app.router.add_get("/static/{name}", static_handler)
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
@@ -776,6 +847,10 @@ class ScreenServer:
         if self._stopped:
             return
         self._stopped = True
+        try:
+            self.wan.stop()
+        except Exception:
+            pass
         try:
             self._discovery.stop()
             self._mdns.stop()

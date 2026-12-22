@@ -208,6 +208,9 @@ class App:
         self._bg_size_job = None
         self._glass_save_job = None
         self._glass_win = None
+        self._wan_win = None
+        self._wan_qr_photo = None
+        self._wan_qr_key = ""
         self._slider_drag = False
         self._slider = (0, 0, 0)
         self._slider_hit = None
@@ -360,6 +363,7 @@ class App:
         self.t_bg_pick = self._mklink("更换背景图", 0, 36, self._choose_bg, anchor="e")
         self.t_bg_reset = self._mklink("恢复默认", 0, 36, self._reset_bg, anchor="e")
         self.t_glass_link = self._mklink("内容透明", 0, 36, self._glass_popup, anchor="e")
+        self.t_wan_link = self._mklink("远程访问", 0, 36, self._wan_popup, anchor="e")
 
         # ---- 左：扫码卡片 ----
         self.t_l_title = self._mktext("手机扫码连接", 0, 0, font=(FONT, 12, "bold"), fill=TEXT, anchor="center")
@@ -612,6 +616,153 @@ class App:
         except Exception:
             pass
 
+    def _wan_popup(self):
+        """外网远程访问：Cloudflare 隧道 / 路由器 UPnP 映射，异地手机或电脑浏览器控制本机。"""
+        win = self._wan_win
+        if win is not None and win.winfo_exists():
+            win.lift()
+            return
+        win = tk.Toplevel(self.root)
+        self._wan_win = win
+        win.title("远程访问（外网控制本机）")
+        win.configure(bg="#121722")
+        win.resizable(False, False)
+        try:
+            win.transient(self.root)
+        except Exception:
+            pass
+        ico = _asset_path("icon.ico")
+        if os.path.exists(ico):
+            try:
+                win.iconbitmap(default=ico)
+            except Exception:
+                pass
+
+        tk.Label(win, text="远程访问（外网控制本机）", bg="#121722", fg="#f3f4f6",
+                 font=(FONT, 11, "bold")).pack(padx=22, pady=(14, 2), anchor="w")
+        tk.Label(win, text="不在同一 Wi-Fi 也能用手机或另一台电脑的浏览器控制本机；开启后接口强制口令校验",
+                 bg="#121722", fg="#9ca3af", font=(FONT, 8)).pack(padx=22, anchor="w")
+
+        try:
+            cur_mode = self.server.wan.status().get("mode", "auto")
+        except Exception:
+            cur_mode = "auto"
+        mode_var = tk.StringVar(value=cur_mode)
+        box = tk.Frame(win, bg="#121722")
+        box.pack(padx=22, pady=(10, 4), anchor="w")
+        for val, text in (("auto", "自动（优先 Cloudflare 隧道，失败回退 UPnP）"),
+                          ("cloudflare", "Cloudflare 隧道（HTTPS，免路由器设置）"),
+                          ("upnp", "路由器端口映射（UPnP，需公网 IP）")):
+            tk.Radiobutton(box, text=text, value=val, variable=mode_var, bg="#121722", fg="#e5e7eb",
+                           selectcolor="#1f2937", activebackground="#121722", activeforeground="#ffffff",
+                           font=(FONT, 9), highlightthickness=0, anchor="w").pack(anchor="w")
+
+        msg_lbl = tk.Label(win, text="", bg="#121722", fg="#9ca3af", font=(FONT, 9),
+                           wraplength=400, justify="left")
+        msg_lbl.pack(padx=22, pady=(6, 4), anchor="w")
+
+        btn = tk.Button(win, text="开启远程访问", bg="#2563eb", fg="#ffffff",
+                        activebackground="#1d4ed8", activeforeground="#ffffff", relief="flat", bd=0,
+                        padx=14, pady=6, font=(FONT, 9, "bold"), cursor="hand2")
+        btn.pack(padx=22, pady=(2, 8), anchor="w")
+
+        url_lbl = tk.Label(win, text="", bg="#121722", fg="#93c5fd", font=(MONO, 8),
+                           wraplength=400, justify="left", cursor="hand2")
+        url_lbl.pack(padx=22, anchor="w")
+        qr_lbl = tk.Label(win, bg="#121722")
+        qr_lbl.pack(padx=22, pady=(6, 4))
+
+        tk.Label(win, text="提示：链接含口令，拿到链接即可控制本机，不用时请关闭；首次用 Cloudflare 隧道会自动下载 cloudflared（约 60MB）",
+                 bg="#121722", fg="#6b7280", font=(FONT, 8), wraplength=400, justify="left").pack(
+            padx=22, pady=(0, 12), anchor="w")
+
+        def copy_url(_e=None):
+            try:
+                u = self.server.wan.status().get("url") or ""
+                if not u:
+                    return
+                win.clipboard_clear()
+                win.clipboard_append(u)
+                win.update()
+                msg_lbl.configure(text="已复制远程访问地址", fg="#bfdbfe")
+            except Exception:
+                pass
+
+        url_lbl.bind("<Button-1>", copy_url)
+
+        def toggle():
+            st = self.server.wan.status()
+            want = not bool(st.get("enabled"))
+            try:
+                self.server.wan.configure(want, mode_var.get())
+            except Exception as e:  # noqa: BLE001
+                msg_lbl.configure(text=f"操作失败：{e}", fg="#fca5a5")
+
+        btn.configure(command=toggle)
+
+        def refresh():
+            try:
+                if not win.winfo_exists():
+                    return
+                st = self.server.wan.status()
+            except Exception:
+                return
+            busy = bool(st.get("busy"))
+            enabled = bool(st.get("enabled"))
+            active = bool(st.get("active"))
+            btn.configure(text="请稍候…" if busy else ("关闭远程访问" if enabled else "开启远程访问"),
+                          state="disabled" if busy else "normal",
+                          bg="#475569" if (enabled and not busy) else "#2563eb")
+            state_sel = "disabled" if (enabled or busy) else "normal"
+            for child in box.winfo_children():
+                try:
+                    child.configure(state=state_sel)
+                except Exception:
+                    pass
+            if busy:
+                text, color = st.get("message") or "正在建立远程访问…", "#fbbf24"
+            elif active:
+                kind = "Cloudflare 隧道（HTTPS）" if st.get("kind") == "cloudflare" else "路由器端口映射"
+                text = "已开启（" + kind + "）"
+                if st.get("message"):
+                    text += " · " + st["message"]
+                color = "#22c55e" if not any(w in (st.get("message") or "") for w in ("注意", "无法")) else "#fbbf24"
+            elif st.get("error"):
+                text, color = "远程访问未开启：" + st["error"], "#fca5a5"
+            else:
+                text, color = st.get("message") or "未开启", "#9ca3af"
+            msg_lbl.configure(text=text, fg=color)
+            url = st.get("url") or ""
+            if active and url:
+                url_lbl.configure(text=url + "（点击复制）")
+                if self._wan_qr_key != url:
+                    self._wan_qr_key = url
+                    try:
+                        im = render_qr_pil(url, 190)
+                        ph = ImageTk.PhotoImage(im)
+                        self._wan_qr_photo = ph
+                        qr_lbl.configure(image=ph, text="")
+                    except Exception as e:  # noqa: BLE001
+                        qr_lbl.configure(image="", text=f"二维码生成失败：{e}", fg="#9ca3af", font=(FONT, 8))
+            else:
+                url_lbl.configure(text="")
+                if self._wan_qr_key:
+                    self._wan_qr_key = ""
+                    qr_lbl.configure(image="", text="")
+            try:
+                win.after(600, refresh)
+            except Exception:
+                pass
+
+        refresh()
+        win.update_idletasks()
+        try:
+            rx = self.root.winfo_rootx() + self.root.winfo_width() // 2 - win.winfo_reqwidth() // 2
+            ry = self.root.winfo_rooty() + 80
+            win.geometry(f"+{max(0, rx)}+{max(0, ry)}")
+        except Exception:
+            pass
+
     # ------------------------------------------------------------ 布局 & 渲染
     def _on_canvas_configure(self, _e=None):
         w = self.canvas.winfo_width()
@@ -687,9 +838,12 @@ class App:
         c.coords(self.t_head, self._head_x, 37)
         pick_x = w - 22
         reset_x = pick_x - 82
+        glass_x = reset_x - 80
+        wan_x = glass_x - 78
         c.coords(self.t_bg_pick, pick_x, 36)
         c.coords(self.t_bg_reset, reset_x, 36)
-        c.coords(self.t_glass_link, reset_x - 80, 36)
+        c.coords(self.t_glass_link, glass_x, 36)
+        c.coords(self.t_wan_link, wan_x, 36)
 
         # ---- 左卡片 ----
         cx = lx + self.LEFT_W // 2

@@ -13,6 +13,7 @@ final class ScreenView: UIView {
     private var image: UIImage?
     private var pendingData: Data?
     private var decoding = false
+    private var frameGen = 0
     private let decodeQueue = DispatchQueue(label: "jpeg.decode", qos: .userInitiated)
     private var displayRect: CGRect = .zero
 
@@ -101,11 +102,12 @@ final class ScreenView: UIView {
     }
 
     private func decode(_ data: Data) {
+        let g = frameGen
         decodeQueue.async { [weak self] in
             let img = UIImage(data: data)
             DispatchQueue.main.async {
                 guard let self = self else { return }
-                if let img = img {
+                if g == self.frameGen, let img = img {
                     self.image = img
                     self.setNeedsDisplay()
                 }
@@ -278,5 +280,14 @@ final class ScreenView: UIView {
         leftDown = false
         scrolling = false
         longFired = false
+    }
+
+    /// 断开/失败时清掉最后一帧远程桌面，露出背景与状态提示（返回连接界面）。
+    func clearFrame() {
+        frameGen += 1
+        pendingData = nil
+        image = nil
+        displayRect = .zero
+        setNeedsDisplay()
     }
 }

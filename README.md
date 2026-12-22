@@ -11,6 +11,8 @@
 <p><img src="docs/screenshots/mobile.png" width="720" alt="手机端页面（背景图 + 半透明毛玻璃）"></p>
 
 > 1.4.0 新增：**可换背景图（默认内置背景，可从相册/文件换图，支持 GIF 动图）** + **内容透明化**（整窗不透明，卡片为半透明玻璃层，完整露出背景图）。
+>
+> 1.5.0 新增：**断线自动返回连接页**（不再卡在最后一帧远程桌面）+ **外网远程访问**（异地手机/另一台电脑浏览器也能控制本机，支持 Cloudflare 隧道 / 路由器 UPnP）。
 
 > 原名 SecondScreen / 副屏；协议标识（`app: second-screen`、mDNS `_secondscreen._tcp`）与本机数据目录 `%LOCALAPPDATA%\SecondScreen` 保持不变，以兼容旧版 App 和已保存的偏好。
 
@@ -39,9 +41,9 @@ laozhang-screen-extension/
 ├─ start_pc.sh               macOS / Linux 启动脚本
 ├─ dist/                     编译成品
 │  ├─ 老张的屏幕拓展工具.exe
-│  │                                   电脑端桌面程序（单文件 v1.4.0，内嵌 adb + 虚拟显示器驱动）
-│  ├─ 老张的屏幕拓展工具-1.4.0-release.apk  Android App（Release 签名，最新）
-│  └─ 老张的屏幕拓展工具-1.4.0-debug.apk    Android App（Debug）
+│  │                                   电脑端桌面程序（单文件 v1.5.0，内嵌 adb + 虚拟显示器驱动）
+│  ├─ 老张的屏幕拓展工具-1.5.0-release.apk  Android App（Release 签名，最新）
+│  └─ 老张的屏幕拓展工具-1.5.0-debug.apk    Android App（Debug）
 ├─ pc/                       电脑端（Python）
 │  ├─ app.py                 桌面程序入口（GUI + 服务一体，打包入口）
 │  ├─ server.py              HTTP + WebSocket 服务、协议、输入事件分发
@@ -119,10 +121,10 @@ python server.py --open-panel
 
 **已编译好的安装包（本机实测构建）：**
 
-- `dist/老张的屏幕拓展工具-1.4.0-release.apk`（Release 签名版，推荐）
-- `dist/老张的屏幕拓展工具-1.4.0-debug.apk`（Debug 版，带调试信息）
+- `dist/老张的屏幕拓展工具-1.5.0-release.apk`（Release 签名版，推荐）
+- `dist/老张的屏幕拓展工具-1.5.0-debug.apk`（Debug 版，带调试信息）
 
-安装：`adb install -r dist/老张的屏幕拓展工具-1.4.0-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
+安装：`adb install -r dist/老张的屏幕拓展工具-1.5.0-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
 
 自己重新编译（本机已验证通过）：
 
@@ -210,6 +212,7 @@ USB 有线（Android）说明：电脑端调用 `adb reverse tcp:9471 tcp:9471`�
 - `GET /`：手机端页面；`GET /panel`：电脑端控制台；`GET /qr.png?ip=..|?usb=1`：二维码 PNG；`GET /status`：JSON 状态
 - 背景图：`GET /bg`（当前背景，按文件头返回 `image/jpeg|png|gif|webp|bmp`，`?v=` 为版本号可缓存）、`POST /api/bg`（请求体=图片原始字节，≤64MB，头部校验格式，原子写入 `%LOCALAPPDATA%\SecondScreen\background`）、`DELETE /api/bg`（恢复内置默认背景）；`/status` 的 `bg:{custom,version,url}` 供各端轮询版本自动刷新
 - `POST /api/settings`：`{monitor,width,fps,quality,auto_quality,input,ip,discovery,auto_pair}`（`fps=0` 为自动）
+- 远程访问（外网）：`GET /api/remote` 查询状态；`POST /api/remote`：`{enabled, mode?: "auto"|"cloudflare"|"upnp"}` 开启/关闭；开启成功后 `remote:{enabled,active,busy,mode,kind,url,baseUrl,error,message,tokenRequired}` 写入 `/status`，`GET /qr.png?remote=1&token=...` 生成远程地址二维码。**远程访问激活期间，除 `/`、`/bg`、`/static/*` 外的全部接口（`/status`、`/panel`、`/qr.png`、`/api/*`、`/ws`）都要求口令**（`?token=` 或请求头 `X-SS-Token`），1 分钟内失败超过 20 次返回 429；关闭后恢复局域网免口令模式。
 - `POST /api/display-mode`：`{mode: "extend"|"clone"|"internal"|"external"}`。`extend` 会自动保证虚拟显示器可用（未安装时自动装驱动）、切扩展并**自动把采集源切到扩展屏**，返回 `{ok,installed,refreshHz,selectedMonitor,extendedIndex,monitors,params}`；其他模式若当前采的是非主屏则自动回主屏
 - `POST /api/usb`：执行 `adb reverse` 并返回结果
 - `GET /ws?token=XXXXXX`（token 错误返回 403）：
@@ -220,7 +223,7 @@ USB 有线（Android）说明：电脑端调用 `adb reverse tcp:9471 tcp:9471`�
     - `{"t":"text","text":"上屏文字"}`、`{"t":"mod","name":"ctrl","down":true}`、`{"t":"hot","k":"c","mods":["ctrl"]}`、`{"t":"release"}`
     - `{"t":"hello","maxFps":120,"device":"OPPO Pad","screenW":..,"screenH":..}` → 上报设备刷新率上限，服务器回 `{"t":"hello","ok":true,"fps":<目标>,"displayHz":165}`
     - `{"t":"ping","ts":毫秒}` → 服务器回 `pong` 用来算往返延迟
-- 自动发现：UDP 9472 广播 `{"app":"second-screen","t":"discover"}` → 电脑应答 `{"t":"announce","port":9471,"ips":[..],"pair":true,"token":"..","name":"..","ver":"1.4.0"}`；同时以 mDNS 服务类型 `_secondscreen._tcp.local.` 发布（TXT: port/ver/pair/token）
+- 自动发现：UDP 9472 广播 `{"app":"second-screen","t":"discover"}` → 电脑应答 `{"t":"announce","port":9471,"ips":[..],"pair":true,"token":"..","name":"..","ver":"1.5.0"}`；同时以 mDNS 服务类型 `_secondscreen._tcp.local.` 发布（TXT: port/ver/pair/token）
 
 ## 七、测试与验证
 
@@ -321,3 +324,30 @@ SendInput 鼠标移动实测误差 ≤1px。
    - `tests/extended_test.py` **20/20 通过**、`tests/smoke_test.py` **13/13 通过**。
    - 桌面端截图验证（`docs/screenshots/gui.png` 默认 55% 玻璃；另测 25% 玻璃 + 4 帧 GIF 动图背景逐帧播放日志 `（动图 4 帧）`）；网页端 `/` 与 `/panel` 截图见 `docs/screenshots/mobile.png`、`docs/screenshots/panel.png`（面板显示「更换背景图（支持 GIF 动图） 当前：默认背景」）。
    - Android：`assembleDebug`、`assembleRelease`、`lintVitalRelease` 成功，Release APK 已用 `apksigner` 重签（v2+v3 校验通过），`aapt2 dump badging` 显示 `versionName='1.4.0' versionCode='4'`；iOS 端在 Windows 上无法编译，代码按现有结构新增 `Backgrounds.swift` 并接入 `ScreenView`/`ViewController`，需在 macOS 上 `./build_ios.sh` 验证。
+
+
+## 十四、1.5.0：断线返回连接页 + 外网远程访问（电脑 / 手机任意浏览器）
+
+### 1. 断线不再卡在远程桌面
+- 问题原因：各端断开后仍保留最后一帧画面，且状态文字在画面下方被遮住、连接面板不自动弹出，看起来像「卡在电脑桌面」。
+- 修复：
+  - **网页端**：断线立即隐藏画面（露出背景图），弹出连接表单与口令/地址；手动断开直接回到连接表单；服务端异常断开时提示「连接已断开，正在自动重连…」，可点「停止重连」留在连接页，后台静默重连成功自动恢复画面；丢弃断线后在途的解码帧。
+  - **Android**：`ScreenView.clearFrame()` 释放末帧并丢弃在途帧，断开/失败自动弹出连接面板（可重新搜索/扫码/连接），手动断开同样返回。
+  - **iOS**：`ScreenView.clearFrame()` + `frameGen` 丢弃在途帧，`.disconnected` / `.failed` / 手动断开均回到连接面板并露出背景。
+  - 截图为网页端手动断开后的连接页（背景图完整显示）：`docs/screenshots/mobile-disconnected.png`。
+
+### 2. 外网远程访问（异地控制本机）
+入口：**电脑桌面窗口顶栏「远程访问」** 或 **控制台（`/panel`）「远程访问（外网控制本机）」卡片**。
+- 三种方式：
+  - `auto`（默认）：优先 Cloudflare 快速隧道，失败自动回退 UPnP；
+  - `cloudflare`：`cloudflared tunnel --no-autoupdate --url http://127.0.0.1:<port>`，得到 `https://xxx.trycloudflare.com/?token=口令`，**免路由器设置、可穿透运营商 CGNAT**；本机没有 `cloudflared` 时首次会自动从 GitHub 下载到 `%LOCALAPPDATA%\SecondScreen\bin\cloudflared.exe`（约 60MB，也可自行安装或设环境变量 `SS_CLOUDFLARED` 指定路径）；
+  - `upnp`：纯标准库 SSDP 搜索路由器 IGD → `AddPortMapping` 映射 TCP 端口 → `GetExternalIPAddress` 得到 `http://公网IP:端口/?token=口令`；无需装任何工具，但要求路由器开启 UPnP 且有公网 IP（若检测到 100.64.x 等内网/CGNAT 地址会提示改用隧道）。
+- 使用：开启后界面/控制台显示 **远程地址（可点击复制）+ 二维码**；异地手机扫码或任意电脑浏览器打开该地址，即进入与局域网相同的手机页面，可看画面并用触控/键盘反控本机；Android / iOS App 也可用「扫码连接」扫这个远程二维码（走 `wss://`）。关闭后立即拆除隧道/端口映射并终止 `cloudflared` 进程。
+- 安全：远程访问激活期间服务端启用鉴权中间件，**除 `/`、`/bg`、`/static/*` 外的全部接口强制校验口令**（`?token=` 或 `X-SS-Token` 请求头；控制台已自动携带），`/api/*` 无法被匿名调用；1 分钟内失败超过 20 次返回 429。远程链接本身含口令，等同于控制凭据，界面已提示勿外传、不用时关闭。
+
+### 3. 1.5.0 实测
+- 新增 `tests/wan_test.py` **22/22 通过**：UPnP IGD 描述/公网 IP/错误码解析；假 cloudflared 隧道建立 → 地址正确、回调置位、关闭后进程被终止；真实 `server.py` 集成：初始免口令，开启后 `/status`、`/panel`、`/api/settings`、`/qr.png?remote=1` 无口令 403、带 `X-SS-Token`/`?token=` 200，`/` `/bg` `/static` 保持 200，WS 错口令 403 正确口令收到 meta，非法 mode / 缺 enabled 400，关闭后恢复免口令且假进程退出。
+- 无头 Edge 实测：控制台远程卡片开启后显示「已开启（Cloudflare 隧道，HTTPS）」+ 地址 + 二维码 + 「关闭远程访问」；手机页连接成功、手动断开清屏回到连接表单、服务端断开自动显示「连接已断开，正在自动重连…」并可点「停止重连」。
+- `tests/exe_110_test.py`（1.5.0 exe）**34/34 通过**（新增 4 项远程访问状态/非法参数检查）；`tests/extended_test.py` **20/20**；`tests/smoke_test.py` **13/13**。
+- Android：`assembleDebug`、`assembleRelease`、`lintVitalRelease` 成功，Release APK 已重签（v2+v3），`aapt2 dump badging` 显示 `versionName='1.5.0' versionCode='5'`；iOS 改动（`clearFrame`）未在 Windows 编译，需 macOS 验证。
+- 交付成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.0-release.apk`、`dist/老张的屏幕拓展工具-1.5.0-debug.apk`。

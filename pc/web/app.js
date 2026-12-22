@@ -75,7 +75,15 @@
 
   var params = new URLSearchParams(location.search);
   state.token = (params.get('token') || localStorage.getItem('ss_token') || '').trim().toUpperCase();
-  state.host = (params.get('host') || localStorage.getItem('ss_host') || '').trim();
+  if (params.get('host')) {
+    state.host = params.get('host').trim();
+  } else if (params.get('token')) {
+    // 扫码 / 远程链接打开：始终连当前访问的地址（局域网 IP 或远程隧道域名）
+    state.host = '';
+    try { localStorage.removeItem('ss_host'); } catch (e) {}
+  } else {
+    state.host = (localStorage.getItem('ss_host') || '').trim();
+  }
   if (state.token) localStorage.setItem('ss_token', state.token);
 
   // ------------------------------------------------------------ 小工具
@@ -119,6 +127,7 @@
 
   // ------------------------------------------------------------ 帧解码绘制
   function applyFrame(bmp) {
+    show(canvas);
     if (bmp.width !== state.frameW || bmp.height !== state.frameH) {
       state.frameW = bmp.width;
       state.frameH = bmp.height;
@@ -149,7 +158,7 @@
       p = loadViaImg(blob);
     }
     Promise.resolve(p).then(function (bmp) {
-      applyFrame(bmp);
+      if (state.connected) applyFrame(bmp);   // 断线后到达的在途帧直接丢弃，不再显示
       if (bmp && bmp.close) { try { bmp.close(); } catch (e) {} }
     }).catch(function () {}).then(function () {
       state.decoding = false;
@@ -162,6 +171,7 @@
   }
 
   function onBinary(blob) {
+    if (!state.connected) return;
     // 解码期间只保留最新一帧，天然丢帧降延迟
     if (state.decoding) { state.pendingBlob = blob; return; }
     decodeBlob(blob);
@@ -177,6 +187,14 @@
     return proto + '//' + host + '/ws?token=' + encodeURIComponent(state.token);
   }
 
+  /** 断开时清掉最后一帧远程桌面画面，露出背景（返回连接界面） */
+  function clearScreen() {
+    state.frameW = 0;
+    state.frameH = 0;
+    state.pendingBlob = null;
+    hide(canvas);
+  }
+
   function setConnected(on) {
     state.connected = on;
     if (on) {
@@ -187,11 +205,12 @@
     } else {
       hide(toolbar);
       setHud('warn', '连接中');
+      clearScreen();
     }
     resetInputState();
   }
 
-  function openSocket() {
+  function openSocket(silent) {
     clearTimeout(state.reconnectTimer);
     if (state.ws) {
       try { state.ws.onclose = null; state.ws.close(); } catch (e) {}
@@ -203,7 +222,11 @@
     }
     setHud('warn', '正在连接');
     show(hud);
-    showOverlay('正在连接 ' + (state.host || location.host) + ' …', false);
+    if (silent) {
+      overlayMsg.textContent = '连接已断开，正在自动重连 ' + (state.host || location.host) + ' …';
+    } else {
+      showOverlay('正在连接 ' + (state.host || location.host) + ' …', false);
+    }
 
     var ws;
     try {
@@ -260,7 +283,8 @@
       if (ev.code === 1006 && wasConnected === false && state.reconnectDelay > 3000) {
         // 连续失败多次后提示检查口令/网络
       }
-      showOverlay('连接已断开，正在重连…', false);
+      // 断开后不再卡在远程桌面：清除画面并回到连接表单，同时后台自动重试
+      showOverlay('连接已断开，正在自动重连…', true, '停止重连');
       scheduleReconnect();
     };
   }
@@ -270,7 +294,7 @@
     state.reconnectTimer = setTimeout(function () {
       if (state.manualClose) return;
       state.reconnectDelay = Math.min(4000, state.reconnectDelay + 600);
-      openSocket();
+      openSocket(true);
     }, state.reconnectDelay);
   }
 
@@ -299,15 +323,19 @@
   });
 
   // ------------------------------------------------------------ 浮层
-  function showOverlay(msg, showForm) {
+  function showOverlay(msg, showForm, cancelLabel) {
     overlayMsg.textContent = msg;
     if (showForm) {
       show(form);
-      show(btnCancel);
       inputToken.value = state.token;
       inputHost.value = state.host;
     } else {
       hide(form);
+    }
+    if (cancelLabel) {
+      btnCancel.textContent = cancelLabel;
+      show(btnCancel);
+    } else {
       hide(btnCancel);
     }
     show(overlay);
@@ -329,7 +357,11 @@
   btnCancel.addEventListener('click', function () {
     state.manualClose = true;
     clearTimeout(state.reconnectTimer);
-    showOverlay('已取消', true);
+    if (state.ws) { try { state.ws.onclose = null; state.ws.close(); } catch (e) {} state.ws = null; }
+    clearScreen();
+    hide(hud);
+    hide(toolbar);
+    showOverlay('已停止自动重连，点「连接」重试', true);
   });
 
   // ------------------------------------------------------------ 帧率统计

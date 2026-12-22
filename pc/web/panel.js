@@ -18,6 +18,8 @@
     footPort: $('#foot-port'), toast: $('#toast'),
     bgLayer: $('#bg'), bgFile: $('#bg-file'), btnBgPick: $('#btn-bg-pick'),
     btnBgReset: $('#btn-bg-reset'), bgState: $('#bg-state'),
+    wanMode: $('#wan-mode'), btnWan: $('#btn-wan'), wanMsg: $('#wan-msg'),
+    wanQr: $('#wan-qr'), wanQrImg: $('#wan-qr-img'), wanUrl: $('#wan-url'),
   };
 
   var last = null;            // 上一次 /status
@@ -27,6 +29,8 @@
   var toastTimer = 0;
   var lastMonKey = '';
   var bgVer = '';             // 当前已应用的背景图版本
+  var wanQrKey = '';          // 远程访问二维码对应的地址
+  var wanRemote = {};         // 最近一次 /status.remote
 
   function toast(msg) {
     el.toast.textContent = msg;
@@ -35,10 +39,16 @@
     toastTimer = setTimeout(function () { el.toast.classList.remove('show'); }, 1600);
   }
 
+  function authHeaders(extra) {
+    var h = extra || {};
+    if (token) h['X-SS-Token'] = token;
+    return h;
+  }
+
   function post(path, body) {
     return fetch(path, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body || {}),
     }).then(function (r) { return r.json(); });
   }
@@ -73,7 +83,7 @@
     // 二维码
     if (qrKey !== st.ip) {
       qrKey = st.ip;
-      el.qr.src = '/qr.png?ip=' + encodeURIComponent(st.ip) + '&t=' + Date.now();
+      el.qr.src = '/qr.png?ip=' + encodeURIComponent(st.ip) + '&token=' + encodeURIComponent(token) + '&t=' + Date.now();
     }
     el.wifiUrl.textContent = st.wifiUrl;
 
@@ -158,7 +168,7 @@
       if (!usbQrShown || el.usbUrl.textContent !== st.usbUrl) {
         usbQrShown = true;
         el.usbUrl.textContent = st.usbUrl;
-        el.usbQrImg.src = '/qr.png?usb=1&t=' + Date.now();
+        el.usbQrImg.src = '/qr.png?usb=1&token=' + encodeURIComponent(token) + '&t=' + Date.now();
       }
     } else {
       if (usb.message) {
@@ -171,12 +181,71 @@
     }
   }
 
+  function renderRemote(st) {
+    var r = (st && st.remote) || {};
+    wanRemote = r;
+    if (document.activeElement !== el.wanMode) el.wanMode.value = r.mode || 'auto';
+    el.wanMode.disabled = !!(r.enabled || r.busy);
+    el.btnWan.disabled = !!r.busy;
+    el.btnWan.textContent = r.busy ? '请稍候…' : (r.enabled ? '关闭远程访问' : '开启远程访问');
+    var msg = '';
+    var cls = 'usbmsg ';
+    if (r.busy) {
+      msg = r.message || '正在建立远程访问…';
+      cls += 'warn';
+    } else if (r.active) {
+      msg = (r.kind === 'cloudflare' ? '已开启（Cloudflare 隧道，HTTPS）' : '已开启（路由器端口映射）') +
+            (r.message ? ' · ' + r.message : '');
+      cls += /注意|可能|无法/.test(r.message || '') ? 'warn' : 'ok';
+    } else if (r.error) {
+      msg = '远程访问未开启：' + r.error;
+      cls += 'err';
+    } else {
+      msg = r.message || '未开启';
+      cls += 'warn';
+    }
+    el.wanMsg.textContent = msg;
+    el.wanMsg.className = cls;
+    if (r.active && r.url) {
+      el.wanQr.style.display = '';
+      el.wanUrl.textContent = r.url;
+      if (wanQrKey !== r.url) {
+        wanQrKey = r.url;
+        el.wanQrImg.src = '/qr.png?remote=1&token=' + encodeURIComponent(token) + '&t=' + Date.now();
+      }
+    } else {
+      el.wanQr.style.display = 'none';
+      wanQrKey = '';
+    }
+  }
+
   function poll() {
-    fetch('/status', { cache: 'no-store' })
+    fetch('/status', { cache: 'no-store', headers: authHeaders() })
       .then(function (r) { return r.json(); })
-      .then(render)
+      .then(function (st) { render(st); renderRemote(st); })
       .catch(function () { /* 服务未就绪，下次再试 */ });
   }
+
+  el.btnWan.addEventListener('click', function () {
+    if (el.btnWan.disabled) return;
+    var want = !wanRemote.enabled;
+    el.btnWan.disabled = true;
+    post('/api/remote', { enabled: want, mode: el.wanMode.value }).then(function (r) {
+      if (r && r.ok === false) toast('操作失败：' + (r.error || '未知错误'));
+      else toast(want ? '正在建立远程访问，请稍候…' : '已关闭远程访问');
+      setTimeout(poll, 300);
+    }).catch(function (e) {
+      toast('请求失败：' + e);
+      poll();
+    });
+  });
+
+  el.wanUrl.addEventListener('click', function () {
+    if (!wanRemote.url) return;
+    (navigator.clipboard ? navigator.clipboard.writeText(wanRemote.url) : Promise.reject())
+      .then(function () { toast('已复制远程访问地址'); })
+      .catch(function () { toast(wanRemote.url); });
+  });
 
   // ---------------- 事件 ----------------
   el.ipSel.addEventListener('change', function () {
@@ -257,7 +326,7 @@
     el.bgState.textContent = '正在上传背景图…';
     fetch('/api/bg', {
       method: 'POST',
-      headers: { 'Content-Type': f.type || 'application/octet-stream' },
+      headers: authHeaders({ 'Content-Type': f.type || 'application/octet-stream' }),
       body: f,
     }).then(function (r) { return r.json(); }).then(function (r) {
       if (r && r.ok) {
@@ -275,7 +344,7 @@
   });
   el.btnBgReset.addEventListener('click', function () {
     el.btnBgReset.disabled = true;
-    fetch('/api/bg', { method: 'DELETE' }).then(function (r) { return r.json(); }).then(function (r) {
+    fetch('/api/bg', { method: 'DELETE', headers: authHeaders() }).then(function (r) { return r.json(); }).then(function (r) {
       el.btnBgReset.disabled = false;
       if (r && r.ok) {
         toast('已恢复默认背景');

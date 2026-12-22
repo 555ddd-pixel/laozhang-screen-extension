@@ -103,8 +103,13 @@ class ScreenView @JvmOverloads constructor(
     }
 
     // ------------------------------------------------------------ 帧处理
+    /** 断线后是否继续展示远程画面（clearFrame 后丢弃在途帧） */
+    @Volatile
+    private var showFrames = true
+
     /** 任意线程可调用 */
     fun submitFrame(data: ByteArray) {
+        showFrames = true
         latestFrame.set(data)
         if (decoding.compareAndSet(false, true)) {
             decoder.execute { drainFrames() }
@@ -133,11 +138,25 @@ class ScreenView @JvmOverloads constructor(
     }
 
     private fun applyBitmap(bmp: Bitmap) {
+        if (!showFrames) {
+            if (!bmp.isRecycled) bmp.recycle()
+            return
+        }
         val old = bitmap
         bitmap = bmp
         if (old != null && old !== bmp && !old.isRecycled) {
             old.recycle()
         }
+        invalidate()
+    }
+
+    /** 断开/失败时清掉最后一帧远程桌面，露出背景与状态提示（返回连接界面）。 */
+    fun clearFrame() {
+        showFrames = false
+        latestFrame.set(null)
+        val old = bitmap
+        bitmap = null
+        if (old != null && !old.isRecycled) old.recycle()
         invalidate()
     }
 

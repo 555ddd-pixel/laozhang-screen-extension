@@ -130,6 +130,25 @@
           <span id="usb-url"></span>
         </div>
       </div>
+
+      <div class="usb remote" id="remote-box">
+        <h3>远程访问（外网控制本机）</h3>
+        <p>不在同一 Wi-Fi 也能用手机或另一台电脑的浏览器远程控制这台电脑。开启后所有接口需口令校验；链接等同于控制口令，请勿外传。</p>
+        <div class="row" style="margin-top:0">
+          <label for="wan-mode">接入方式</label>
+          <select id="wan-mode">
+            <option value="auto">自动（优先 Cloudflare 隧道）</option>
+            <option value="cloudflare">Cloudflare 隧道（免路由器设置）</option>
+            <option value="upnp">路由器端口映射（UPnP）</option>
+          </select>
+        </div>
+        <button class="primary" id="btn-wan" style="margin-top:10px">开启远程访问</button>
+        <div class="usbmsg" id="wan-msg">未开启</div>
+        <div class="usbqr" id="wan-qr" style="display:none">
+          <img id="wan-qr-img" alt="远程访问二维码">
+          <span id="wan-url" title="点击复制"></span>
+        </div>
+      </div>
     </div>
 
     <!-- 右侧：设置 + 状态 -->
@@ -197,7 +216,7 @@
 
       <footer>
         手机浏览器扫码后可直接使用（可「添加到主屏幕」当 App）；也可用 <code>android/</code>、<code>ios/</code> 目录下的原生工程编译安装 App。
-        同一局域网无法连通时，检查 Windows 防火墙是否放行 Python / 端口 <span id="foot-port">9471</span>。
+        同一局域网无法连通时，检查 Windows 防火墙是否放行 Python / 端口 <span id="foot-port">9471</span>；异地使用请开启上面的「远程访问（外网）」。
       </footer>
     </div>
   </div>
