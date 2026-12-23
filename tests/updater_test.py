@@ -266,6 +266,64 @@ def test_fetch_manifest(srv: MockServer):
         env.restore()
 
 
+def test_manifest_race(srv: MockServer):
+    print("\n[3.1] 清单来源竞争与 GitHub contents API")
+    import base64 as _b64
+    full = {"version": "1.5.5", "notes": "蓝奏云主源", "published": "2026-12-22",
+            "exe": {"url": "https://wwa.lanzouv.com/iabc", "pwd": "dc9k", "sha256": PE_SHA, "size": len(PE_BYTES)},
+            "apk": {"url": "https://wwa.lanzouv.com/iabd", "pwd": "4tnf", "sha256": "00" * 32, "size": 10}}
+    wrapped = {"name": "update.json", "path": "update.json", "encoding": "base64", "size": 123,
+               "content": _b64.b64encode(json.dumps(full, ensure_ascii=False).encode("utf-8")).decode("ascii")}
+    srv.state.routes["/contents/update.json"] = static(200, json.dumps(wrapped).encode(), "application/json")
+    m = updater.parse_manifest(json.dumps(wrapped).encode(), "https://api.github.com/x/contents/update.json")
+    check("contents API base64 包装解析", m["version"] == "1.5.5" and m["exe"]["pwd"] == "dc9k" and m["exe"]["url"].endswith("iabc"), str(m["exe"]))
+
+    # 仓库里残留的旧 Releases（v1.3.0）先返回 → 仍应选中 update.json 的 1.5.5
+    stale = {"tag_name": "v1.3.0", "body": "旧版本", "published_at": "2025-01-01T00:00:00Z",
+             "assets": [{"name": "LaoZhang-Screen-Extension-1.3.0-Windows.exe",
+                         "browser_download_url": "https://github.com/x/y/releases/download/v1.3.0/old.exe",
+                         "size": 1, "digest": "sha256:" + "00" * 32}]}
+    srv.state.routes["/repos/x/releases/latest"] = static(200, json.dumps(stale).encode(), "application/json")
+    env = EnvGuard()
+    try:
+        env.patch(updater, "MANIFEST_URLS", (srv.url("/repos/x/releases/latest"), srv.url("/contents/update.json")))
+        env.setenv("SS_UPDATE_URL", None)
+        res = updater.fetch_manifest(timeout=3)
+        check("旧 Releases 先返回时仍选中更新版本 update.json",
+              res["ok"] and res["manifest"]["version"] == "1.5.5" and res["source"] == srv.url("/contents/update.json")
+              and res["manifest"]["exe"]["url"].startswith("https://wwa.lanzouv.com/"), f"{res.get('source')} ver={(res.get('manifest') or {}).get('version')}")
+        cu = updater.check_for_update("1.5.4", timeout=3)
+        check("低版本客户端判定有新版（1.5.4 → 1.5.5）", cu["ok"] and cu["available"] and cu["latest"] == "1.5.5" and cu["exe"]["pwd"] == "dc9k")
+        cu2 = updater.check_for_update("1.5.5", timeout=3)
+        check("同版本客户端判定已最新", cu2["ok"] and not cu2["available"])
+
+        # 同版本竞争：Releases API 与 update.json 均为 1.5.6 → 优先 update.json（携带蓝奏云主源）
+        full2 = dict(full, version="1.5.6")
+        wrapped2 = dict(wrapped, content=_b64.b64encode(json.dumps(full2, ensure_ascii=False).encode()).decode())
+        srv.state.routes["/contents/update.json"] = static(200, json.dumps(wrapped2).encode(), "application/json")
+        rel2 = {"tag_name": "v1.5.6", "body": "release", "published_at": "2026-12-24T00:00:00Z",
+                "assets": [{"name": "app.exe", "browser_download_url": srv.url("/files/app.exe"), "size": len(PE_BYTES),
+                            "digest": "sha256:" + PE_SHA}]}
+        srv.state.routes["/repos/x/releases/latest"] = static(200, json.dumps(rel2).encode(), "application/json")
+        res2 = updater.fetch_manifest(timeout=3)
+        check("同版本时优先 update.json 而非 Releases API",
+              res2["ok"] and res2["manifest"]["version"] == "1.5.6" and res2["source"] == srv.url("/contents/update.json")
+              and res2["manifest"]["exe"]["url"].startswith("https://wwa.lanzouv.com/"), str(res2.get("source")))
+        # Releases API 版本更高时采用 Releases API
+        rel3 = dict(rel2, tag_name="v1.7.0")
+        srv.state.routes["/repos/x/releases/latest"] = static(200, json.dumps(rel3).encode(), "application/json")
+        res3 = updater.fetch_manifest(timeout=3)
+        check("Releases API 版本更高时采用它", res3["ok"] and res3["manifest"]["version"] == "1.7.0"
+              and res3["source"] == srv.url("/repos/x/releases/latest")
+              and res3["manifest"]["exe"]["url"] == srv.url("/files/app.exe"), str(res3.get("source")))
+        # 全部失败
+        env.patch(updater, "MANIFEST_URLS", (srv.url("/nope1"), srv.url("/repos/x/releases/latest2")))
+        res4 = updater.fetch_manifest(timeout=1.5)
+        check("全部来源失败 → ok=False 合并错误", res4["ok"] is False and bool(res4["error"]) and res4["manifest"] is None, res4.get("error", ""))
+    finally:
+        env.restore()
+
+
 def test_lanzou_parse(srv: MockServer):
     print("\n[4] 蓝奏云分享页解析")
     check("is_lanzou_url 识别", updater.is_lanzou_url("https://wwa.lanzn.com/iabc123") is True
@@ -690,6 +748,7 @@ def main():
         test_versions()
         test_parse_manifest()
         test_fetch_manifest(srv)
+        test_manifest_race(srv)
         test_lanzou_parse(srv)
         test_lanzou_download(srv, tmp)
         test_download_and_prepare(srv, tmp)

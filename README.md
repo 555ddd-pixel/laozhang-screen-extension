@@ -463,7 +463,7 @@ SendInput 鼠标移动实测误差 ≤1px。
 ## 十九、1.5.5：老版本检测与自动更新（蓝奏云优先，GitHub 兜底）
 
 ### 1. 实现
-- **自动检查**：`pc/core/updater.py` 并发拉取 `update.json`（GitHub raw / jsDelivr / GitHub Releases API 三种来源，`SS_UPDATE_URL` 可指定私有清单），按数值逐段比较版本（1.5.10 > 1.5.9）。启动约 2.5 秒后后台检查一次，之后每 6 小时一次；发现新版且开启自动更新时自动下载并替换。
+- **自动检查**：`pc/core/updater.py` 并发拉取更新清单（GitHub raw / jsDelivr / **GitHub contents API** / Releases API 四种来源，`SS_UPDATE_URL` 可指定私有清单），按数值逐段比较版本（1.5.10 > 1.5.9）；所有可用来源的结果里取**版本最高**的清单，同版本优先含蓝奏云链接的 `update.json`（避免仓库里残留的旧 Releases 记录盖过新版，也绕开 raw / jsDelivr 被墙时只剩 API 可达的情况）。启动约 2.5 秒后后台检查一次，之后每 6 小时一次；发现新版且开启自动更新时自动下载并替换。
 - **下载顺序**：主源 `exe.url`（蓝奏云分享链接 + 清单里的 `pwd` 提取码）→ 失败自动切换 `mirrors`（GitHub raw 镜像）。蓝奏云解析：读分享页 `isngis` 签名 → 新版 `ajaxfile.php?file=<id>` / 旧版 `ajaxm.php` POST `downprocess` → 拼接直链；直链返回 `arg1` 反爬挑战页（含 gzip）时自动计算 `acw_sc__v2` cookie 重试（最多 5 轮），并处理 location/refresh 跳转。
 - **校验与替换**：流式写入 `.part` 临时文件，校验文件大小 + sha256 + Windows PE 头（`MZ`），全部通过才原子改名；随后生成 GBK 编码 `apply_update.bat`（中文路径可靠），轮询旧进程退出 → 复制为 `<exe>.new` → `move /y` 原子覆盖 → 以原端口/口令/参数重新启动新版；启动时 `cleanup_leftovers()` 清理 `.new/.part/apply_update.bat/app-*.exe` 残留。源码运行（非打包 exe）只检测提示、不自动替换。
 - **不打断正在使用的设备**：有手机/平板在线（`is_busy`）时不立即更新，提示「设备使用中，空闲后自动更新」，每 10 分钟重试；用户也可随时手动点「立即更新并重启」。
@@ -473,9 +473,10 @@ SendInput 鼠标移动实测误差 ≤1px。
 - **发布工具**（`tools/`）：`lanzou_upload.py` 读取本机蓝奏云客户端登录态（`%APPDATA%\lanzouClient\Local Storage\leveldb` 的 `my-cookie-jar`）完成上传 / 取提取码 / 删除 / 列文件；`release_update.py --version 1.5.5 --notes "…"` 自动上传 exe 与 APK 到蓝奏云 → 写出仓库根目录 `update.json` → 用内置更新器按清单真实下载校验（失败自动回滚删除已上传文件）。
 
 ### 2. 1.5.5 实测
-- 新增 `tests/updater_test.py` **95/95** 通过（本地 mock HTTP：版本比较、清单解析含 Releases API、蓝奏云新旧接口与提取码校验、明文/gzip 挑战页自动应答、sha256/大小不一致清理、蓝奏云失效回退 GitHub 镜像、非 PE 文件拒绝、批处理内容与参数转义、状态机/设备占用延后/失败降级/后台线程、残留清理）；
-- 真实蓝奏云链路：`release_update.py` 上传 exe（34.1MB）与 APK 到蓝奏云并取提取码，按 `update.json` 用内置更新器真实下载 exe，自动应答 `acw_sc__v2` 挑战，sha256 `236e97ab…027d` 与本地成品一致，APK 直链解析通过；
+- 新增 `tests/updater_test.py` **102/102** 通过（本地 mock HTTP：版本比较、清单解析含 Releases API 与 contents API base64 包装、旧 Releases 先返回/同版本竞争时仍选中 `update.json`、蓝奏云新旧接口与提取码校验、明文/gzip 挑战页自动应答、sha256/大小不一致清理、蓝奏云失效回退 GitHub 镜像、非 PE 文件拒绝、批处理内容与参数转义、状态机/设备占用延后/失败降级/后台线程、残留清理）；
+- 真实蓝奏云链路：`release_update.py` 上传 exe（34.1MB）与 APK 到蓝奏云并取提取码，按 `update.json` 用内置更新器真实下载 exe，自动应答 `acw_sc__v2` 挑战，sha256 `a012a704…ffba` 与本地成品一致，APK 直链解析通过；重新发布同版本时自动删除蓝奏云上的旧上传文件；
 - exe 验收：`exe_110_test`（1.5.5 exe）**52/52** 通过（新增 15 项：`/status.update` 字段、`/api/update` 读写与参数校验、控制台版本更新页、本地 mock 清单下的 uptodate / available / 下载失败降级且原 exe 未被改动、日志记录）；
 - 回归：`smoke_test` **13/13**、`extended_test` **20/20**、`wan_test` **22/22**、`cursor_test` **9/9**、`auto_driver_test` **15/15** 全部通过；
 - Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 重签通过（v2+v3，`versionName='1.5.5' versionCode='10'`）；iOS 工程版本同步为 1.5.5（build 10，Windows 未编译）；
-- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.5-release.apk`、`dist/老张的屏幕拓展工具-1.5.5-debug.apk`、`update.json`。
+- 线上清单实测：本机网络 raw.githubusercontent.com / cdn.jsdelivr.net 均 SSL 被阻断，仅 api.github.com 可用；修复前被旧 Releases v1.3.0 盖过，修复后 `--check-update` 0.6s 返回 latest 1.5.5 / available=true（来源 contents API，蓝奏云链接 + 提取码正确）；
+- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.5-release.apk`、`dist/老张的屏幕拓展工具-1.5.5-debug.apk`、`update.json`（exe 蓝奏云 `https://wwbdk.lanzouv.com/iqCab4kl91ja` 提取码 `bkqx`；APK 蓝奏云 `https://wwbdk.lanzouv.com/iUs2u4kl91of` 提取码 `dn9f`）。

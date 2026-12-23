@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
@@ -25,10 +26,12 @@ from pathlib import Path
 
 REPO = "555ddd-pixel/laozhang-screen-extension"
 RAW_BASE = f"https://raw.githubusercontent.com/{REPO}/main"
+API_BASE = f"https://api.github.com/repos/{REPO}"
 MANIFEST_URLS = (
     f"{RAW_BASE}/update.json",
     f"https://cdn.jsdelivr.net/gh/{REPO}@main/update.json",
-    f"https://api.github.com/repos/{REPO}/releases/latest",
+    f"{API_BASE}/contents/update.json",
+    f"{API_BASE}/releases/latest",
 )
 USER_AGENT = "LaoZhang-Screen-Updater/1.0"
 BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -141,6 +144,14 @@ def parse_manifest(data: bytes, base_url: str = "") -> dict:
     obj = json.loads(data.decode("utf-8-sig"))
     if not isinstance(obj, dict):
         raise ValueError("清单格式错误")
+    # GitHub contents API 包装：{"encoding":"base64","content":"<update.json 的 base64>"}
+    if str(obj.get("encoding") or "").lower() == "base64" and obj.get("content") and \
+            not any(k in obj for k in ("version", "latest", "tag_name", "exe", "exe_url", "apk", "apk_url")):
+        try:
+            raw = base64.b64decode("".join(str(obj["content"]).split()))
+        except Exception as e:  # noqa: BLE001
+            raise ValueError(f"清单 base64 解码失败：{e}")
+        return parse_manifest(raw, base_url)
     notes = obj.get("notes") or obj.get("body") or ""
     if "tag_name" in obj and "version" not in obj:
         # GitHub Releases API
@@ -207,31 +218,51 @@ def fetch_manifest(url: str | None = None, timeout: float = 6.0) -> dict:
             target = f"{u}{sep}_={int(time.time())}"
         sources.append((u, target))
 
-    def worker(src: str, target: str):
+    def worker(src: str, target: str, idx: int):
         try:
             data = _http_get(target, timeout=timeout, max_bytes=MAX_MANIFEST_BYTES)
             m = parse_manifest(data, src)
-            q.put((True, m, src, ""))
+            q.put((True, m, src, "", idx))
         except Exception as e:  # noqa: BLE001
-            q.put((False, None, src, str(e)))
+            q.put((False, None, src, str(e), idx))
 
-    for src, target in sources:
-        threading.Thread(target=worker, args=(src, target), daemon=True,
+    for idx, (src, target) in enumerate(sources):
+        threading.Thread(target=worker, args=(src, target, idx), daemon=True,
                          name="manifest-fetch").start()
 
+    # 所有可用来源里取版本号最高的清单；同版本优先 update.json（含蓝奏云主源）而不是 Releases API
+    # （仓库里可能残留旧 release，若“谁先返回用谁”会被旧版本盖过）。
+    best = None
+    best_is_full = False
     errors = []
-    deadline = time.time() + timeout + 1.0
     done = 0
-    while done < len(sources) and time.time() < deadline:
-        try:
-            ok, m, src, err = q.get(timeout=max(0.05, deadline - time.time()))
-        except queue.Empty:
+    start = time.time()
+    deadline = start + timeout + 1.5
+    soft_deadline = None
+    while done < len(sources):
+        now = time.time()
+        hard = soft_deadline if soft_deadline is not None else deadline
+        remaining = min(deadline, hard) - now
+        if remaining <= 0:
             break
+        try:
+            ok, m, src, err, idx = q.get(timeout=min(0.25, remaining))
+        except queue.Empty:
+            continue
         done += 1
-        if ok:
-            return {"ok": True, "manifest": m, "source": src, "error": ""}
-        host = urllib.parse.urlparse(src).netloc or src
-        errors.append(f"{host}: {err}")
+        if not ok:
+            host = urllib.parse.urlparse(src).netloc or src
+            errors.append(f"{host}: {err}")
+            continue
+        is_release = "/releases/latest" in src
+        score = (parse_version(m.get("version", "")), 0 if is_release else 1, -idx)
+        if best is None or score > best[0]:
+            best = (score, m, src)
+            best_is_full = not is_release
+        if best_is_full and soft_deadline is None:
+            soft_deadline = time.time() + 1.5
+    if best is not None:
+        return {"ok": True, "manifest": best[1], "source": best[2], "error": ""}
     return {"ok": False, "manifest": None, "source": "", "error": "；".join(errors) or "检测更新超时"}
 
 

@@ -60,6 +60,19 @@ def raw_url(filename: str) -> str:
     return f"https://raw.githubusercontent.com/{REPO}/main/dist/{urllib.parse.quote(filename)}"
 
 
+def lanzou_file_id(share_url: str, timeout: float = 15.0) -> str:
+    """从蓝奏云分享页 HTML 中提取数字文件 ID（用于删除旧上传）。"""
+    import urllib.request
+    try:
+        req = urllib.request.Request(str(share_url), headers={"User-Agent": updater.BROWSER_UA})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            html = r.read(512 * 1024).decode("utf-8", "replace")
+    except Exception:
+        return ""
+    m = re.search(r"ajaxfile\.php\?file=(\d+)", html) or re.search(r"file_id['\"]?\s*[:=]\s*['\"]?(\d+)", html)
+    return m.group(1) if m else ""
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="生成 update.json：蓝奏云主源 + GitHub 镜像")
     ap.add_argument("--version", default="")
@@ -138,6 +151,18 @@ def main(argv: list[str] | None = None) -> int:
             print()
             uploaded_ids.append(lz_apk["id"])
             print(f"        → {lz_apk['url']}  提取码 {lz_apk['pwd']}")
+            # 同一版本重新发布：删除上一轮上传到蓝奏云的旧文件，避免重复占用
+            if str(old.get("version")) == version:
+                for kind in ("exe", "apk"):
+                    old_url = str((old.get(kind) or {}).get("url") or "")
+                    new_url = (lz_exe if kind == "exe" else lz_apk)["url"]
+                    if old_url and old_url != new_url:
+                        old_id = lanzou_file_id(old_url)
+                        if old_id and old_id not in uploaded_ids:
+                            try:
+                                print(f"[发布] 清理旧版蓝奏云文件（{kind} id={old_id}）：{cli.delete(old_id)}")
+                            except Exception as de:  # noqa: BLE001
+                                print(f"[发布] 清理旧文件 {old_id} 失败（忽略）：{de}")
         except Exception as e:  # noqa: BLE001
             print(f"\n[发布] 上传失败：{e}")
             for fid in uploaded_ids:
