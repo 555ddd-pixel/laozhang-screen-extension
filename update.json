@@ -1,0 +1,24 @@
+{
+  "version": "1.5.5",
+  "notes": "新增老版本检测与自动更新：启动后自动检查新版，蓝奏云优先下载（GitHub 镜像兜底），下载校验后自动替换并重启；桌面左侧新增「检查更新」，控制台新增「版本更新」页。",
+  "published": "2026-12-23T20:27:51+08:00",
+  "exe": {
+    "url": "https://wwbdk.lanzouv.com/itEQY4kl8u2b",
+    "pwd": "dc9k",
+    "sha256": "236e97abef74a351f2ded1aae33b760536531f1a8d4863e5ad82e0dfeea7027d",
+    "size": 34100387,
+    "mirrors": [
+      "https://raw.githubusercontent.com/555ddd-pixel/laozhang-screen-extension/main/dist/%E8%80%81%E5%BC%A0%E7%9A%84%E5%B1%8F%E5%B9%95%E6%8B%93%E5%B1%95%E5%B7%A5%E5%85%B7.exe"
+    ]
+  },
+  "apk": {
+    "url": "https://wwbdk.lanzouv.com/iteCO4kl8u8h",
+    "pwd": "4tnf",
+    "sha256": "ac8fc5296b9e6dee7435b1347c37d7e0794b3ce4290ae04b315926278c19df0b",
+    "size": 5926920,
+    "versionCode": 10,
+    "mirrors": [
+      "https://raw.githubusercontent.com/555ddd-pixel/laozhang-screen-extension/main/dist/%E8%80%81%E5%BC%A0%E7%9A%84%E5%B1%8F%E5%B9%95%E6%8B%93%E5%B1%95%E5%B7%A5%E5%85%B7-1.5.5-release.apk"
+    ]
+  }
+}

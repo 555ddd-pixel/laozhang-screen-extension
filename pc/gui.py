@@ -190,7 +190,7 @@ class App:
     STAT_H = 176
     GAP = 12
     SIDEBAR_W = 138     # 左侧功能边栏宽
-    SIDEBAR_H = 272
+    SIDEBAR_H = 316
 
     def __init__(self, root: tk.Tk, server):
         self.root = root
@@ -212,6 +212,8 @@ class App:
         self._glass_win = None
         self._wan_win = None
         self._help_win = None
+        self._upd_win = None
+        self._restarting = False
         self._wan_qr_photo = None
         self._wan_qr_key = ""
         self._slider_drag = False
@@ -374,8 +376,10 @@ class App:
         self.t_glass_link = self._mklink("内容透明", 0, 36, self._glass_popup, anchor="center")
         self.t_wan_link = self._mklink("远程访问", 0, 36, self._wan_popup, anchor="center")
         self.t_help_link = self._mklink("使用说明", 0, 36, self._help_popup, anchor="center")
+        self.t_upd_link = self._mklink("检查更新", 0, 36, self._update_popup, anchor="center")
         # 侧边栏按钮整块矩形都可点（由 _nav_hits 处理），去掉文字自身的点击绑定避免重复触发
-        for _it in (self.t_bg_pick, self.t_bg_reset, self.t_glass_link, self.t_wan_link, self.t_help_link):
+        for _it in (self.t_bg_pick, self.t_bg_reset, self.t_glass_link, self.t_wan_link,
+                    self.t_help_link, self.t_upd_link):
             self._link_items.discard(_it)
             c.tag_unbind(_it, "<Button-1>")
 
@@ -690,6 +694,163 @@ class App:
             win.geometry("600x640")
         win.protocol("WM_DELETE_WINDOW", win.destroy)
 
+    def _update_popup(self):
+        """版本检测与自动更新：检查新版 / 立即更新并重启 / 自动更新开关。"""
+        win = self._upd_win
+        if win is not None and win.winfo_exists():
+            win.lift()
+            try:
+                self.server.updater.check(False)
+            except Exception:
+                pass
+            return
+        win = tk.Toplevel(self.root)
+        self._upd_win = win
+        win.title("检查更新")
+        win.configure(bg="#121722")
+        win.resizable(False, False)
+        try:
+            win.transient(self.root)
+        except Exception:
+            pass
+        ico = _asset_path("icon.ico")
+        if os.path.exists(ico):
+            try:
+                win.iconbitmap(default=ico)
+            except Exception:
+                pass
+
+        tk.Label(win, text="版本检测与自动更新", bg="#121722", fg="#f3f4f6",
+                 font=(FONT, 12, "bold")).pack(anchor="w", padx=20, pady=(16, 2))
+        tk.Label(win, text="优先从蓝奏云高速下载（失败自动切换 GitHub 镜像），校验通过后自动替换并重启",
+                 bg="#121722", fg="#9ca3af", font=(FONT, 8)).pack(anchor="w", padx=20)
+
+        box = tk.Frame(win, bg="#0f1624", highlightthickness=1, highlightbackground="#1f2937")
+        box.pack(fill="x", padx=18, pady=(12, 8))
+        lbl_cur = tk.Label(box, text="当前版本：v—", bg="#0f1624", fg="#e5e7eb", font=(FONT, 9), anchor="w")
+        lbl_cur.pack(fill="x", padx=14, pady=(10, 2))
+        lbl_lat = tk.Label(box, text="最新版本：—", bg="#0f1624", fg="#e5e7eb", font=(FONT, 9), anchor="w")
+        lbl_lat.pack(fill="x", padx=14, pady=2)
+        lbl_state = tk.Label(box, text="状态：—", bg="#0f1624", fg="#93c5fd", font=(FONT, 9, "bold"), anchor="w")
+        lbl_state.pack(fill="x", padx=14, pady=2)
+        pb = ttk.Progressbar(box, mode="determinate", maximum=100, length=430)
+        pb.pack(fill="x", padx=14, pady=(6, 4))
+        lbl_msg = tk.Label(box, text="", bg="#0f1624", fg="#9ca3af", font=(FONT, 8),
+                           anchor="w", justify="left", wraplength=430)
+        lbl_msg.pack(fill="x", padx=14, pady=(0, 10))
+
+        lbl_notes = tk.Label(win, text="", bg="#121722", fg="#cbd5e1", font=(FONT, 9),
+                             anchor="w", justify="left", wraplength=460)
+        lbl_notes.pack(fill="x", padx=20, pady=(0, 8))
+
+        auto_var = tk.BooleanVar(value=bool(self.server.updater.status().get("auto", True)))
+        chk = tk.Checkbutton(win, text="启动时自动检查并更新为新版", variable=auto_var,
+                             bg="#121722", fg="#e5e7eb", activebackground="#121722",
+                             activeforeground="#ffffff", selectcolor="#1f2937",
+                             highlightthickness=0, bd=0, font=(FONT, 9), anchor="w")
+        chk.pack(anchor="w", padx=20, pady=(0, 4))
+
+        def on_auto():
+            try:
+                self.server.set_auto_update(bool(auto_var.get()))
+            except Exception:
+                pass
+
+        chk.configure(command=on_auto)
+
+        btns = tk.Frame(win, bg="#121722")
+        btns.pack(fill="x", padx=18, pady=(8, 16))
+        btn_check = tk.Button(btns, text="检查更新", bg="#1f2937", fg="#e5e7eb",
+                              activebackground="#374151", activeforeground="#ffffff",
+                              relief="flat", bd=0, padx=12, pady=6, font=(FONT, 9), cursor="hand2")
+        btn_apply = tk.Button(btns, text="立即更新并重启", bg="#2563eb", fg="#ffffff",
+                              activebackground="#1d4ed8", activeforeground="#ffffff", relief="flat",
+                              bd=0, padx=12, pady=6, font=(FONT, 9, "bold"), cursor="hand2")
+        btn_close = tk.Button(btns, text="关闭", bg="#1f2937", fg="#e5e7eb",
+                              activebackground="#374151", activeforeground="#ffffff",
+                              relief="flat", bd=0, padx=12, pady=6, font=(FONT, 9), cursor="hand2")
+        btn_check.pack(side="left", padx=(0, 8))
+        btn_apply.pack(side="left", padx=(0, 8))
+        btn_close.pack(side="right")
+
+        state_text = {"checking": "正在检查更新…", "uptodate": "已是最新版本",
+                      "available": "发现新版本", "downloading": "正在下载新版…",
+                      "applying": "正在替换程序…", "restarting": "正在重启以完成更新…",
+                      "error": "更新失败", "idle": "尚未检查"}
+
+        def refresh():
+            if not win.winfo_exists() or self._upd_win is not win:
+                return
+            try:
+                st = self.server.updater.status()
+                state = st.get("state") or "idle"
+                pct = int((st.get("progress") or {}).get("percent") or 0)
+                lbl_cur.configure(text=f"当前版本：v{st.get('current') or '—'}")
+                latest = st.get("latest") or ""
+                if latest:
+                    avail = st.get("available")
+                    suffix = "（可更新）" if avail else "（已是最新）"
+                    lbl_lat.configure(text=f"最新版本：v{latest} {suffix}")
+                else:
+                    lbl_lat.configure(text="最新版本：—")
+                lbl_state.configure(text="状态：" + state_text.get(state, state))
+                pb.configure(value=pct if state in ("downloading", "applying", "restarting") else
+                             (100 if state in ("uptodate", "restarting") else 0))
+                msg = st.get("message") or ""
+                err = st.get("error") or ""
+                if state == "error" and err and err not in msg:
+                    msg += " " + err
+                if not st.get("canAutoUpdate") and st.get("available"):
+                    msg = "当前为源码运行，无法自动替换程序；请从 GitHub 下载新版。" + (" " + msg if msg else "")
+                lbl_msg.configure(text=msg)
+                notes = (st.get("notes") or "").strip()
+                lbl_notes.configure(text=("更新说明：" + notes) if notes else "")
+                busy = state in ("checking", "downloading", "applying", "restarting")
+                btn_check.configure(state="disabled" if busy else "normal")
+                can_apply = bool(st.get("available")) and bool(st.get("canAutoUpdate")) and not busy
+                btn_apply.configure(state="normal" if can_apply else "disabled",
+                                    bg="#2563eb" if can_apply else "#334155")
+            except Exception:
+                pass
+            win.after(250, refresh)
+
+        def do_check():
+            try:
+                self.server.updater.check(False)
+            except Exception:
+                pass
+            win.after(50, refresh)
+
+        def do_apply():
+            try:
+                res = self.server.updater.apply()
+                if not res.get("ok"):
+                    lbl_msg.configure(text=res.get("error") or "无法自动更新")
+            except Exception as e:  # noqa: BLE001
+                lbl_msg.configure(text=f"无法自动更新：{e}")
+            win.after(100, refresh)
+
+        btn_check.configure(command=do_check)
+        btn_apply.configure(command=do_apply)
+        btn_close.configure(command=win.destroy)
+
+        win.update_idletasks()
+        ww, wh = 500, 430
+        try:
+            rx = self.root.winfo_rootx() + (self.root.winfo_width() - ww) // 2
+            ry = self.root.winfo_rooty() + max(20, (self.root.winfo_height() - wh) // 2)
+            win.geometry(f"{ww}x{wh}+{max(0, rx)}+{max(0, ry)}")
+        except Exception:
+            win.geometry(f"{ww}x{wh}")
+        win.protocol("WM_DELETE_WINDOW", win.destroy)
+        refresh()
+        try:
+            if not self.server.updater.status().get("checkedAt"):
+                import threading as _th
+                _th.Thread(target=lambda: self.server.updater.check(False), daemon=True).start()
+        except Exception:
+            pass
+
     def _glass_popup(self):
         """内容透明调节：只调卡片 / 面板的半透明度，背景图始终完整显示；窗口不透明。"""
         win = self._glass_win
@@ -987,6 +1148,7 @@ class App:
             (self.t_glass_link, self._glass_popup),
             (self.t_wan_link, self._wan_popup),
             (self.t_help_link, self._help_popup),
+            (self.t_upd_link, self._update_popup),
         )
         for i, (item, cb) in enumerate(nav_defs):
             iy = ly + 68 + i * 44
@@ -1076,7 +1238,7 @@ class App:
         for (x0, y0, x1, y1, r), it in zip(self._nav_rects,
                                             (self.t_bg_pick, self.t_bg_reset,
                                              self.t_glass_link, self.t_wan_link,
-                                             self.t_help_link)):
+                                             self.t_help_link, self.t_upd_link)):
             try:
                 if self.canvas.itemcget(it, "state") == "hidden":
                     continue
@@ -1503,7 +1665,23 @@ class App:
         try:
             st = self.state
             n = len(st.clients)
-            self.canvas.itemconfigure(self.t_head, text=f"在线设备 {n}   端口 {st.port}   口令 {st.token}")
+            head = f"在线设备 {n}   端口 {st.port}   口令 {st.token}"
+            try:
+                upd = self.server.updater.status()
+                ustate = upd.get("state")
+                if ustate == "restarting":
+                    if not self._restarting:
+                        self._restarting = True
+                        self._set_foot("新版本已就绪，正在重启以完成更新…")
+                        self.root.after(250, self._restart_for_update)
+                elif upd.get("available") and ustate in ("available", "error"):
+                    head += f"   · 新版本 v{upd.get('latest')} 可用（左侧「检查更新」）"
+                elif ustate == "downloading":
+                    pct = int((upd.get("progress") or {}).get("percent") or 0)
+                    head += f"   · 正在自动更新 {pct}%"
+            except Exception:
+                pass
+            self.canvas.itemconfigure(self.t_head, text=head)
             self._set_stat("clients", str(n))
 
             prod = st.producer
@@ -1540,8 +1718,18 @@ class App:
                 self._fill_monitors()
         except Exception:
             pass
-        if self.root.winfo_exists():
+        if self.root.winfo_exists() and not self._restarting:
             self.root.after(700, self._tick)
+
+    def _restart_for_update(self):
+        try:
+            self._on_close()
+        except Exception:
+            pass
+        try:
+            os._exit(0)
+        except Exception:
+            pass
 
     def _on_close(self):
         try:

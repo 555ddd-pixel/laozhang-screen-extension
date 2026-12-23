@@ -42,3 +42,6 @@ desktop.ini
 
 # WorkBuddy 图片预览元数据
 *.miora
+
+# 签名附属文件
+dist/*.idsig

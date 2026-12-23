@@ -161,6 +161,14 @@
   .faq { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.8; color: #374151; }
   .faq li { margin-bottom: 4px; }
   .faq b { color: #111827; }
+
+  /* 版本更新 */
+  .upd-progress { height: 8px; border-radius: 999px; background: #e5e7eb; overflow: hidden; margin: 4px 0 2px; }
+  .upd-bar { width: 0; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #2563eb, #60a5fa); transition: width .2s; }
+  .upd-pill { border: 0; background: #f59e0b; color: #fff; border-radius: 999px; padding: 2px 8px; font-size: 11px;
+    font-weight: 700; margin-left: 6px; cursor: pointer; font-family: inherit; }
+  .nav-item .upd-tag { margin-left: auto; font-size: 10px; background: #f59e0b; color: #fff; border-radius: 999px;
+    padding: 0 6px; line-height: 16px; }
 </style>
 </head>
 <body>
@@ -168,7 +176,7 @@
 <div class="wrap">
   <header>
     <h1>老张的屏幕拓展工具 · 控制台</h1>
-    <div class="badge" id="badge">口令 <b id="badge-token">—</b> · 端口 <b id="badge-port">—</b></div>
+    <div class="badge" id="badge">v<b id="badge-ver">—</b> · 口令 <b id="badge-token">—</b> · 端口 <b id="badge-port">—</b><button type="button" class="upd-pill hidden" id="upd-pill" title="查看新版本">新版本</button></div>
   </header>
 
   <div class="layout">
@@ -180,6 +188,7 @@
       <button type="button" class="nav-item" data-view="bg">背景图</button>
       <button type="button" class="nav-item" data-view="remote">远程访问</button>
       <button type="button" class="nav-item" data-view="stats">实时状态</button>
+      <button type="button" class="nav-item" data-view="update">版本更新<span class="upd-tag hidden" id="nav-upd-tag">新</span></button>
       <button type="button" class="nav-item" data-view="guide">使用说明</button>
       <div class="nav-sep"></div>
       <div class="nav-note">电脑窗口、手机页面与平板 App 共用背景图和设置</div>
@@ -292,6 +301,28 @@
           <div class="usbqr" id="wan-qr" style="display:none">
             <img id="wan-qr-img" alt="远程访问二维码">
             <span id="wan-url" title="点击复制"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 版本检测与自动更新 -->
+      <section class="view" id="view-update">
+        <div class="card">
+          <h2>版本检测与自动更新</h2>
+          <p class="hint">启动时自动检测新版并替换：优先从蓝奏云高速下载（失败自动切换 GitHub 镜像），校验通过后自动重启完成更新。也可在下面手动检查 / 立即更新。</p>
+          <div class="stats" style="margin-bottom:12px">
+            <div class="stat"><span>当前版本</span><b id="upd-current">—</b></div>
+            <div class="stat"><span>最新版本</span><b id="upd-latest">—</b></div>
+            <div class="stat"><span>状态</span><b id="upd-state" style="font-size:15px">—</b></div>
+          </div>
+          <div class="upd-progress"><div class="upd-bar" id="upd-bar"></div></div>
+          <p class="hint" id="upd-msg" style="margin-top:8px"></p>
+          <p class="hint" id="upd-notes" style="white-space:pre-wrap"></p>
+          <p class="hint" id="upd-src" style="margin-top:0"></p>
+          <label class="check"><input type="checkbox" id="upd-auto" checked> 启动时自动检查并更新为新版</label>
+          <div class="row">
+            <button type="button" class="btn-soft" id="btn-upd-check">检查更新</button>
+            <button type="button" class="primary" id="btn-upd-apply" style="width:auto;padding:0 18px">立即更新并重启</button>
           </div>
         </div>
       </section>

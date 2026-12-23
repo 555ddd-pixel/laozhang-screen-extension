@@ -20,6 +20,10 @@
     btnBgReset: $('#btn-bg-reset'), bgState: $('#bg-state'),
     wanMode: $('#wan-mode'), btnWan: $('#btn-wan'), wanMsg: $('#wan-msg'),
     wanQr: $('#wan-qr'), wanQrImg: $('#wan-qr-img'), wanUrl: $('#wan-url'),
+    badgeVer: $('#badge-ver'), updPill: $('#upd-pill'), navUpdTag: $('#nav-upd-tag'),
+    updCurrent: $('#upd-current'), updLatest: $('#upd-latest'), updState: $('#upd-state'),
+    updBar: $('#upd-bar'), updMsg: $('#upd-msg'), updNotes: $('#upd-notes'), updSrc: $('#upd-src'),
+    updAuto: $('#upd-auto'), btnUpdCheck: $('#btn-upd-check'), btnUpdApply: $('#btn-upd-apply'),
   };
 
   var last = null;            // 上一次 /status
@@ -31,6 +35,7 @@
   var bgVer = '';             // 当前已应用的背景图版本
   var wanQrKey = '';          // 远程访问二维码对应的地址
   var wanRemote = {};         // 最近一次 /status.remote
+  var updRestartNotified = false;
 
   function toast(msg) {
     el.toast.textContent = msg;
@@ -65,7 +70,9 @@
     document.title = baseTitle + ' · ' + (navTitles[curView] || '') + '（在线 ' + st.clients + '）';
     el.badgeToken.textContent = token || '—';
     el.badgePort.textContent = st.port;
+    el.badgeVer.textContent = st.version || '—';
     el.footPort.textContent = st.port;
+    renderUpdate(st.update || {});
 
     // 网络地址下拉
     var ips = st.ips && st.ips.length ? st.ips : ['127.0.0.1'];
@@ -183,6 +190,42 @@
     }
   }
 
+  function renderUpdate(u) {
+    var stateText = {
+      idle: '尚未检查', checking: '正在检查更新…', uptodate: '已是最新版本',
+      available: '发现新版本', downloading: '正在下载新版…', applying: '正在替换程序…',
+      restarting: '正在重启以完成更新…', error: '更新失败'
+    };
+    var state = u.state || 'idle';
+    el.updCurrent.textContent = 'v' + (u.current || '—');
+    el.updLatest.textContent = u.latest ? ('v' + u.latest) : '—';
+    el.updState.textContent = stateText[state] || state;
+    var pct = (u.progress && u.progress.percent) || 0;
+    el.updBar.style.width = ['downloading', 'applying', 'restarting'].indexOf(state) >= 0 ? pct + '%'
+      : (state === 'uptodate' ? '100%' : '0%');
+    var msg = u.message || '';
+    if (u.error && msg.indexOf(u.error) < 0) msg += (msg ? ' ' : '') + u.error;
+    if (!u.canAutoUpdate && u.available) msg = '当前为源码运行，无法自动替换程序；请从 GitHub 下载新版。' + (msg ? ' ' + msg : '');
+    el.updMsg.textContent = msg;
+    el.updNotes.textContent = u.notes ? ('更新说明：' + u.notes) : '';
+    var src = [];
+    if (u.source) src.push('清单来源：' + u.source);
+    if (u.size) src.push('安装包 ' + (u.size / 1048576).toFixed(1) + ' MB');
+    el.updSrc.textContent = src.join(' · ');
+    if (document.activeElement !== el.updAuto) el.updAuto.checked = !!u.auto;
+    var busy = ['checking', 'downloading', 'applying', 'restarting'].indexOf(state) >= 0;
+    el.btnUpdCheck.disabled = busy;
+    el.btnUpdApply.disabled = !(u.available && u.canAutoUpdate && !busy);
+    var showNew = !!(u.available && (state === 'available' || state === 'error'));
+    el.updPill.classList.toggle('hidden', !showNew);
+    el.navUpdTag.classList.toggle('hidden', !showNew);
+    if (showNew) el.updPill.textContent = '新版本 v' + u.latest;
+    if (state === 'restarting' && !updRestartNotified) {
+      updRestartNotified = true;
+      try { el.toast.textContent = '新版本已就绪，正在重启以完成更新…'; el.toast.classList.add('show'); } catch (e) {}
+    }
+  }
+
   function renderRemote(st) {
     var r = (st && st.remote) || {};
     wanRemote = r;
@@ -240,6 +283,33 @@
       toast('请求失败：' + e);
       poll();
     });
+  });
+
+  // ---------------- 版本更新 ----------------
+  el.updPill.addEventListener('click', function () { showView('update'); });
+  el.btnUpdCheck.addEventListener('click', function () {
+    if (el.btnUpdCheck.disabled) return;
+    el.btnUpdCheck.disabled = true;
+    toast('正在检查更新…');
+    post('/api/update/check', {}).then(function (r) {
+      if (r && r.ok === false) toast('检查更新失败：' + (r.error || '网络不可用'));
+      else toast(r && r.available ? ('发现新版本 v' + r.latest) : '当前已是最新版本');
+      poll();
+    }).catch(function (e) { toast('请求失败：' + e); poll(); });
+  });
+  el.btnUpdApply.addEventListener('click', function () {
+    if (el.btnUpdApply.disabled) return;
+    post('/api/update/apply', {}).then(function (r) {
+      if (r && r.ok) toast('开始下载新版本，完成后会自动重启…');
+      else toast('无法自动更新：' + ((r && r.error) || '未知错误'));
+      poll();
+    }).catch(function (e) { toast('请求失败：' + e); poll(); });
+  });
+  el.updAuto.addEventListener('change', function () {
+    post('/api/update', { auto: !!el.updAuto.checked }).then(function (r) {
+      toast(el.updAuto.checked ? '已开启自动更新' : '已关闭自动更新');
+      poll();
+    }).catch(function (e) { toast('设置失败：' + e); });
   });
 
   el.wanUrl.addEventListener('click', function () {
@@ -387,7 +457,7 @@
   var navNames = navItems.map(function (b) { return b.getAttribute('data-view'); });
   var navTitles = {
     link: '连接手机', display: '画面与性能', bg: '背景图',
-    remote: '远程访问', stats: '实时状态', guide: '使用说明'
+    remote: '远程访问', stats: '实时状态', update: '版本更新', guide: '使用说明'
   };
   var baseTitle = '老张的屏幕拓展工具 · 控制台';
   var curView = 'link';

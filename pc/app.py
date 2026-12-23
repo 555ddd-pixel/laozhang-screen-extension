@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import secrets
 import sys
@@ -16,7 +17,7 @@ import time
 import traceback
 from pathlib import Path
 
-VERSION = "1.5.4"
+VERSION = "1.5.5"
 
 # 源码运行时以 pc/ 为根；PyInstaller 打包后资源/数据在 sys._MEIPASS
 _PC_DIR = Path(__file__).resolve().parent
@@ -129,17 +130,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-discovery", action="store_true", help="关闭同一局域网自动发现")
     ap.add_argument("--elevated", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--no-elevate", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--no-update", action="store_true", help="启动时不自动检查 / 安装更新")
+    ap.add_argument("--check-update", action="store_true", help="只检查更新并输出结果后退出")
     ap.add_argument("--version", action="store_true", help="显示版本号后退出")
     args, _unknown = ap.parse_known_args(argv)
     if args.version:
         print(VERSION)
         return 0
+    if args.check_update:
+        from core import updater
+        st = updater.check_for_update(VERSION)
+        print(json.dumps(st, ensure_ascii=False, indent=2), flush=True)
+        return 0 if st.get("ok") else 2
 
     log_path = _setup_logging()
     try:
         from core import adb_bridge, netutil, vdisplay
         from core.capture import CaptureParams
-        from server import ScreenServer, resolve_pref_monitor
+        from server import ScreenServer, load_prefs, resolve_pref_monitor
         import gui
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
@@ -168,7 +176,10 @@ def main(argv: list[str] | None = None) -> int:
     params = CaptureParams(monitor=monitor, width=args.width, quality=args.quality, fps=args.fps)
 
     try:
-        server = ScreenServer(token, port, params)
+        want_auto_update = not args.no_update and bool(load_prefs().get("auto_update", True))
+        server = ScreenServer(token, port, params, auto_update=want_auto_update)
+        server.updater.relaunch_args = ([a for a in argv if a != "--elevated"] +
+                                        ["--port", str(port), "--token", token])
         if args.no_discovery:
             server.state.discovery_enabled = False
         server.start()
@@ -196,7 +207,10 @@ def main(argv: list[str] | None = None) -> int:
         print("[屏幕拓展] 局域网自动发现: 开启（UDP 9472 + mDNS）", flush=True)
     else:
         print("[屏幕拓展] 局域网自动发现: 关闭", flush=True)
+    print(f"[屏幕拓展] 自动检查更新: {'开启（启动后检测新版并自动更新）' if want_auto_update else '关闭'}", flush=True)
 
+    if want_auto_update:
+        server.updater.start_auto(delay=2.5)
     try:
         gui.run_gui(server)
     except Exception as e:  # noqa: BLE001

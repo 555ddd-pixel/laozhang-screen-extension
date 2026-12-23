@@ -29,13 +29,13 @@ from aiohttp import WSMsgType, web
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from core import adb_bridge, discovery, netutil, vdisplay, wan  # noqa: E402
+from core import adb_bridge, discovery, netutil, updater, vdisplay, wan  # noqa: E402
 from core.capture import (CaptureParams, FrameProducer, display_refresh_rate,  # noqa: E402
                           is_virtual_monitor, list_monitors)
 from core.injector import InputInjector  # noqa: E402
 
 WEB_DIR = HERE / "web"
-VERSION = "1.5.4"
+VERSION = "1.5.5"
 
 # 背景图：默认用随包自带的 bg_default.jpg；用户可换成自己的图片 / 动图（gif / webp）
 DEFAULT_BG = HERE / "assets" / "bg_default.jpg"
@@ -365,6 +365,7 @@ async def status_handler(request: web.Request) -> web.Response:
             "port": discovery.DISCOVERY_PORT if state.discovery_enabled else 0,
         },
         "remote": state.server.wan.status() if state.server is not None else {},
+        "update": state.server.updater.status() if state.server is not None else {},
         "tokenRequired": bool(state.remote_active),
     }
     return web.json_response(data, headers={"Cache-Control": "no-store"})
@@ -462,6 +463,40 @@ async def auth_middleware(request: web.Request, handler):
                                      headers={"Cache-Control": "no-store"})
         state.auth_fails.clear()
     return await handler(request)
+
+
+async def update_status_handler(request: web.Request) -> web.Response:
+    srv: ScreenServer = request.app["server"]
+    return web.json_response(srv.updater.status(), headers={"Cache-Control": "no-store"})
+
+
+async def update_config_handler(request: web.Request) -> web.Response:
+    """设置自动更新开关：{auto: bool}。"""
+    srv: ScreenServer = request.app["server"]
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad json"}, status=400)
+    if not isinstance(data, dict) or "auto" not in data:
+        return web.json_response({"ok": False, "error": "缺少 auto"}, status=400)
+    srv.set_auto_update(bool(data.get("auto")))
+    return web.json_response({"ok": True, **srv.updater.status()}, headers={"Cache-Control": "no-store"})
+
+
+async def update_check_handler(request: web.Request) -> web.Response:
+    """立即检查更新（阻塞到网络结果返回，最多约 7 秒）。"""
+    srv: ScreenServer = request.app["server"]
+    loop = asyncio.get_running_loop()
+    st = await loop.run_in_executor(None, srv.updater.check, True)
+    return web.json_response({"ok": not bool(st.get("error")), **st}, headers={"Cache-Control": "no-store"})
+
+
+async def update_apply_handler(request: web.Request) -> web.Response:
+    """下载新版并重启替换（后台执行，进度通过 /status.update 轮询）。"""
+    srv: ScreenServer = request.app["server"]
+    res = srv.updater.apply()
+    return web.json_response(res, status=200 if res.get("ok") else 400,
+                             headers={"Cache-Control": "no-store"})
 
 
 async def remote_status_handler(request: web.Request) -> web.Response:
@@ -690,7 +725,8 @@ async def _send_loop(state: AppState, client: Client):
 
 # ------------------------------------------------------------------ 服务端封装
 class ScreenServer:
-    def __init__(self, token: str, port: int, params: CaptureParams, ip: str | None = None):
+    def __init__(self, token: str, port: int, params: CaptureParams, ip: str | None = None,
+                 auto_update: bool = True):
         self.state = AppState(token, port, params)
         self.state.server = self
         if ip:
@@ -714,6 +750,23 @@ class ScreenServer:
             log=lambda msg: print(msg, flush=True),
             on_active=self._on_wan_active,
         )
+        self.updater = updater.Updater(
+            VERSION, auto=auto_update, log=lambda msg: print(msg, flush=True),
+            is_busy=lambda: len(self.state.clients) > 0,
+        )
+        try:
+            updater.cleanup_leftovers()
+        except Exception:
+            pass
+
+    def set_auto_update(self, on: bool):
+        self.updater.set_auto(bool(on))
+        try:
+            prefs = load_prefs()
+            prefs["auto_update"] = bool(on)
+            save_prefs(prefs)
+        except Exception:
+            pass
 
     def _on_wan_active(self, active: bool):
         self.state.remote_active = bool(active)
@@ -803,6 +856,10 @@ class ScreenServer:
         app.router.add_post("/api/display-mode", display_mode_handler)
         app.router.add_get("/api/remote", remote_status_handler)
         app.router.add_post("/api/remote", remote_config_handler)
+        app.router.add_get("/api/update", update_status_handler)
+        app.router.add_post("/api/update", update_config_handler)
+        app.router.add_post("/api/update/check", update_check_handler)
+        app.router.add_post("/api/update/apply", update_apply_handler)
         app.router.add_get("/static/{name}", static_handler)
         runner = web.AppRunner(app, access_log=None)
         await runner.setup()
@@ -847,6 +904,10 @@ class ScreenServer:
         if self._stopped:
             return
         self._stopped = True
+        try:
+            self.updater.stop()
+        except Exception:
+            pass
         try:
             self.wan.stop()
         except Exception:
@@ -916,6 +977,7 @@ def main():
     ap.add_argument("--open-panel", action="store_true", help="启动后用默认浏览器打开本机控制台")
     ap.add_argument("--no-usb", action="store_true", help="不自动尝试 adb reverse")
     ap.add_argument("--no-discovery", action="store_true", help="关闭同一局域网自动发现")
+    ap.add_argument("--no-update", action="store_true", help="启动时不自动检查 / 安装更新")
     args = ap.parse_args()
 
     token = (args.token or "").strip().upper() or "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(6))
@@ -923,7 +985,9 @@ def main():
     monitor = args.monitor if args.monitor is not None else resolve_pref_monitor()
     params = CaptureParams(monitor=monitor, width=args.width, quality=args.quality, fps=args.fps)
 
-    server = ScreenServer(token, port, params)
+    server = ScreenServer(token, port, params, auto_update=not args.no_update)
+    server.updater.relaunch_args = ([a for a in sys.argv[1:] if a != "--elevated"] +
+                                    ["--port", str(port), "--token", token])
     if args.no_discovery:
         server.state.discovery_enabled = False
     server.start()
@@ -969,6 +1033,9 @@ def main():
     if args.no_gui:
         try:
             while True:
+                if server.updater.status().get("state") == "restarting":
+                    print("[更新] 正在重启以完成更新…", flush=True)
+                    break
                 time.sleep(1)
         except KeyboardInterrupt:
             print("\n退出")
@@ -983,6 +1050,8 @@ def main():
             except KeyboardInterrupt:
                 pass
         else:
+            if not args.no_update:
+                server.updater.start_auto(delay=2.5)
             run_gui(server)
             return
 

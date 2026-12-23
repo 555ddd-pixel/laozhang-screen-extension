@@ -18,6 +18,8 @@
 
 <p><img src="docs/screenshots/mobile.png" width="720" alt="手机端页面（背景图 + 半透明毛玻璃）"></p>
 
+> 1.5.5 新增：**老版本检测与自动更新**——启动后自动检查新版，**蓝奏云优先下载**（国内速度快，失败自动回退 GitHub 镜像），校验 sha256 后自动替换 exe 并以原参数重启；设备在线时延后到空闲再更新。桌面窗口左侧新增「检查更新」，网页控制台新增「版本更新」页，仓库根目录 `update.json` 为在线更新清单。
+>
 > 1.5.4 新增：**画面叠加电脑鼠标光标**——扩展屏 / 镜像推流中不再看不到鼠标，光标形状（箭头、手型、I 型等）与热点位置真实还原，按所在显示器叠加（光标在主屏时扩展屏画面不误画）；触摸反向控制时也能看到落点。
 >
 > 1.5.3 新增：**打开软件自动请求 UAC 管理员权限 + 启动后台自动安装内置虚拟显示器驱动**（解决部分电脑无法当成扩展屏：普通权限装不上驱动、等一会儿才出现扩展屏、切换无反馈等），桌面窗口与网页控制台自动识别新出现的扩展屏。
@@ -54,12 +56,13 @@
 laozhang-screen-extension/
 ├─ 启动电脑端.bat            Windows 一键启动（优先启动 exe）
 ├─ build_exe.bat             重新打包电脑端 exe（PyInstaller）
+├─ update.json              在线更新清单（主源=蓝奏云分享链接 + 提取码，mirrors=GitHub raw 镜像）
 ├─ start_pc.sh               macOS / Linux 启动脚本
 ├─ dist/                     编译成品
 │  ├─ 老张的屏幕拓展工具.exe
-│  │                                   电脑端桌面程序（单文件 v1.5.4，内嵌 adb + 虚拟显示器驱动）
-│  ├─ 老张的屏幕拓展工具-1.5.4-release.apk  Android App（Release 签名，最新）
-│  └─ 老张的屏幕拓展工具-1.5.4-debug.apk    Android App（Debug）
+│  │                                   电脑端桌面程序（单文件 v1.5.5，内嵌 adb + 虚拟显示器驱动）
+│  ├─ 老张的屏幕拓展工具-1.5.5-release.apk  Android App（Release 签名，最新）
+│  └─ 老张的屏幕拓展工具-1.5.5-debug.apk    Android App（Debug）
 ├─ pc/                       电脑端（Python）
 │  ├─ app.py                 桌面程序入口（GUI + 服务一体，打包入口）
 │  ├─ server.py              HTTP + WebSocket 服务、协议、输入事件分发
@@ -74,17 +77,20 @@ laozhang-screen-extension/
 │  │  ├─ discovery.py        UDP 9472 广播 + mDNS 发布（同网自动发现）
 │  │  ├─ vdisplay.py         虚拟显示器（扩展屏）安装/切换/刷新率
 │  │  ├─ adb_bridge.py       adb reverse USB 隧道（优先用 exe 内嵌 adb）
+│  │  ├─ updater.py          老版本检测 / 蓝奏云解析下载（含 acw_sc__v2 应答）/ 校验 / 自动替换重启
 │  │  └─ netutil.py          局域网 IP、端口、二维码
 │  └─ web/
 │     ├─ index.html / app.js / style.css / manifest / icon  手机端 PWA
 │     └─ panel.html / panel.js                             电脑端网页控制台
 ├─ android/                  Android 原生工程（Kotlin，Gradle）
 ├─ ios/                      iOS 原生工程（Swift，XcodeGen project.yml）
+├─ tools/                    发布脚本（lanzou_upload.py 蓝奏云上传 / release_update.py 生成并校验 update.json）
 ├─ docs/screenshots/        电脑端窗口 / 网页控制台截图
 └─ tests/
    ├─ smoke_test.py          端到端测试（真实起服务 + WS 收帧 + 注入）
    ├─ extended_test.py       扩展屏（虚拟显示器）端到端测试
    ├─ exe_110_test.py        打包后 exe 端到端验收
+   ├─ updater_test.py        更新器测试（mock 蓝奏云 + 清单解析 + 回退 + 状态机；SS_LZ_URL 可测真实链接）
    ├─ cdp_shot.py            Edge/Chrome 无头 + CDP 截图验证 UI
    └─ win_shot.py            截取桌面窗口（自测 GUI 用）
 ```
@@ -119,6 +125,8 @@ python server.py --open-panel
 ```bash
 老张的屏幕拓展工具.exe --port 9471 --token ABC123 --fps 30 --quality 70
 # --no-usb 启动时不自动检测 USB；--token 固定口令；--port 0=自动选空闲端口
+# --no-update 启动时不自动检查/安装更新；--check-update 只检查更新并输出 JSON（有新版时返回码 2）
+# --version 显示版本号后退出
 ```
 
 > 仓库还保留网页版本机控制台 `http://127.0.0.1:9471/panel?token=XXXXXX`（与桌面窗口功能一致，通过 `server.py --open-panel` 使用；桌面 exe 已内置窗口，无需浏览器）。
@@ -137,10 +145,10 @@ python server.py --open-panel
 
 **已编译好的安装包（本机实测构建）：**
 
-- `dist/老张的屏幕拓展工具-1.5.4-release.apk`（Release 签名版，推荐）
-- `dist/老张的屏幕拓展工具-1.5.4-debug.apk`（Debug 版，带调试信息）
+- `dist/老张的屏幕拓展工具-1.5.5-release.apk`（Release 签名版，推荐）
+- `dist/老张的屏幕拓展工具-1.5.5-debug.apk`（Debug 版，带调试信息）
 
-安装：`adb install -r dist/老张的屏幕拓展工具-1.5.4-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
+安装：`adb install -r dist/老张的屏幕拓展工具-1.5.5-release.apk`，或把 APK 传到手机点开安装（需允许「安装未知来源应用」）。
 
 自己重新编译（本机已验证通过）：
 
@@ -393,7 +401,7 @@ SendInput 鼠标移动实测误差 ≤1px。
 - 桌面窗口截图 + 真实鼠标点击：内容透明弹窗、远程访问弹窗、更换背景图文件对话框均可由侧边栏打开并正常关闭；
 - 回归：`tests/smoke_test.py` **13/13**、`tests/extended_test.py` **20/20**、`tests/wan_test.py` **22/22**、`tests/exe_110_test.py`（1.5.2 exe）**34/34** 全部通过；
 - Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 已重签（v2+v3 校验通过），`versionName='1.5.2' versionCode='6'`；iOS 工程版本同步为 1.5.2（build 6，Windows 未编译）；
-- 交付成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.4-release.apk`、`dist/老张的屏幕拓展工具-1.5.4-debug.apk`。
+- 交付成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.5-release.apk`、`dist/老张的屏幕拓展工具-1.5.5-debug.apk`。
 
 
 ## 十六、1.5.2：软件内置「使用说明」，跟着步骤一步步操作
@@ -411,7 +419,7 @@ SendInput 鼠标移动实测误差 ≤1px。
 - 桌面窗口：`使用说明` 弹窗渲染、滚动、底部 4 个按钮完整显示；侧边栏 5 项（更换背景图 / 恢复默认背景 / 内容透明 / 远程访问 / 使用说明）布局正常。
 - 回归：`smoke_test` **13/13**、`extended_test` **20/20**、`wan_test` **22/22**、`exe_110_test`（1.5.2 exe）**34/34** 全部通过。
 - Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 重签通过（v2+v3，`versionName='1.5.2' versionCode='7'`）；iOS 工程版本同步为 1.5.2（build 7，Windows 未编译）。
-- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.4-release.apk`、`dist/老张的屏幕拓展工具-1.5.4-debug.apk`。
+- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.5-release.apk`、`dist/老张的屏幕拓展工具-1.5.5-debug.apk`。
 
 
 ## 十七、1.5.3：启动自动提权（UAC）+ 自动安装虚拟显示器驱动
@@ -430,7 +438,7 @@ SendInput 鼠标移动实测误差 ≤1px。
 - 新增 `tests/auto_driver_test.py` **15/15** 通过：驱动状态/幂等复用、未装自动安装成功/失败、UAC 取消（返回码 5）与成功（>32）、源码/打包模式命令拼装、启动后台流程 4 种分支、`DisplaySwitch` 失败报错；
 - 回归：`smoke_test` **13/13**、`extended_test` **20/20**、`wan_test` **22/22**、`exe_110_test`（1.5.3 exe，含启动日志「权限：管理员」「虚拟显示器驱动」检查）**36/36** 全部通过；
 - Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 重签通过（v2+v3，`versionName='1.5.3' versionCode='8'`）；iOS 工程版本同步为 1.5.3（build 8，Windows 未编译）；
-- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.4-release.apk`、`dist/老张的屏幕拓展工具-1.5.4-debug.apk`。
+- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.5-release.apk`、`dist/老张的屏幕拓展工具-1.5.5-debug.apk`。
 - 说明：真实 UAC 同意弹窗与干净机器首次驱动安装需在非管理员桌面环境验证（本机已是管理员且驱动已安装，自动安装分支由单元测试模拟覆盖）。
 
 
@@ -449,4 +457,25 @@ SendInput 鼠标移动实测误差 ≤1px。
 - 新增 `tests/cursor_test.py` **9/9** 通过：光标提取（形状/热点/透明通道）、范围内叠加、范围外不叠加、左上负坐标裁剪、右下边缘不越界、光标不可见原样返回、`FrameProducer` 抓屏循环确实调用叠加；
 - 回归：`smoke_test` **13/13**、`extended_test` **20/20**、`wan_test` **22/22**、`exe_110_test`（1.5.4 exe）**36/36**、`auto_driver_test` **15/15** 全部通过；
 - Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 重签通过（v2+v3，`versionName='1.5.4' versionCode='9'`）；iOS 工程版本同步为 1.5.4（build 9，Windows 未编译）；
-- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.4-release.apk`、`dist/老张的屏幕拓展工具-1.5.4-debug.apk`。
+- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.5-release.apk`、`dist/老张的屏幕拓展工具-1.5.5-debug.apk`。
+
+
+## 十九、1.5.5：老版本检测与自动更新（蓝奏云优先，GitHub 兜底）
+
+### 1. 实现
+- **自动检查**：`pc/core/updater.py` 并发拉取 `update.json`（GitHub raw / jsDelivr / GitHub Releases API 三种来源，`SS_UPDATE_URL` 可指定私有清单），按数值逐段比较版本（1.5.10 > 1.5.9）。启动约 2.5 秒后后台检查一次，之后每 6 小时一次；发现新版且开启自动更新时自动下载并替换。
+- **下载顺序**：主源 `exe.url`（蓝奏云分享链接 + 清单里的 `pwd` 提取码）→ 失败自动切换 `mirrors`（GitHub raw 镜像）。蓝奏云解析：读分享页 `isngis` 签名 → 新版 `ajaxfile.php?file=<id>` / 旧版 `ajaxm.php` POST `downprocess` → 拼接直链；直链返回 `arg1` 反爬挑战页（含 gzip）时自动计算 `acw_sc__v2` cookie 重试（最多 5 轮），并处理 location/refresh 跳转。
+- **校验与替换**：流式写入 `.part` 临时文件，校验文件大小 + sha256 + Windows PE 头（`MZ`），全部通过才原子改名；随后生成 GBK 编码 `apply_update.bat`（中文路径可靠），轮询旧进程退出 → 复制为 `<exe>.new` → `move /y` 原子覆盖 → 以原端口/口令/参数重新启动新版；启动时 `cleanup_leftovers()` 清理 `.new/.part/apply_update.bat/app-*.exe` 残留。源码运行（非打包 exe）只检测提示、不自动替换。
+- **不打断正在使用的设备**：有手机/平板在线（`is_busy`）时不立即更新，提示「设备使用中，空闲后自动更新」，每 10 分钟重试；用户也可随时手动点「立即更新并重启」。
+- **桌面窗口**（`pc/gui.py`）：左侧边栏新增「检查更新」——弹窗显示当前/最新版本、状态、下载进度条、更新说明，带「自动更新」开关（持久化到偏好 `auto_update`）与「检查更新」「立即更新并重启」「关闭」按钮；主界面状态行在新版可用时提示「新版本 vX 可用（左侧「检查更新」）」，重启更新时自动优雅退出。
+- **网页控制台**（`pc/web/panel.html` + `panel.js`）：顶部版本徽标旁新增「新版本」胶囊按钮，侧边栏新增「版本更新」页（当前/最新版本、状态、进度条、说明、下载源、自动更新开关、检查更新/立即更新并重启）；接口 `GET /api/update`、`POST /api/update {auto}`、`POST /api/update/check`、`POST /api/update/apply`，`/status` 增带 `update` 字段。
+- **命令行**：`--no-update` 关闭启动自动检查/更新；`--check-update` 只检查并打印 JSON（有新版返回码 2）；`--version` 打印版本号；更新过程写入 `app.log`（`[更新] …`）。
+- **发布工具**（`tools/`）：`lanzou_upload.py` 读取本机蓝奏云客户端登录态（`%APPDATA%\lanzouClient\Local Storage\leveldb` 的 `my-cookie-jar`）完成上传 / 取提取码 / 删除 / 列文件；`release_update.py --version 1.5.5 --notes "…"` 自动上传 exe 与 APK 到蓝奏云 → 写出仓库根目录 `update.json` → 用内置更新器按清单真实下载校验（失败自动回滚删除已上传文件）。
+
+### 2. 1.5.5 实测
+- 新增 `tests/updater_test.py` **95/95** 通过（本地 mock HTTP：版本比较、清单解析含 Releases API、蓝奏云新旧接口与提取码校验、明文/gzip 挑战页自动应答、sha256/大小不一致清理、蓝奏云失效回退 GitHub 镜像、非 PE 文件拒绝、批处理内容与参数转义、状态机/设备占用延后/失败降级/后台线程、残留清理）；
+- 真实蓝奏云链路：`release_update.py` 上传 exe（34.1MB）与 APK 到蓝奏云并取提取码，按 `update.json` 用内置更新器真实下载 exe，自动应答 `acw_sc__v2` 挑战，sha256 `236e97ab…027d` 与本地成品一致，APK 直链解析通过；
+- exe 验收：`exe_110_test`（1.5.5 exe）**52/52** 通过（新增 15 项：`/status.update` 字段、`/api/update` 读写与参数校验、控制台版本更新页、本地 mock 清单下的 uptodate / available / 下载失败降级且原 exe 未被改动、日志记录）；
+- 回归：`smoke_test` **13/13**、`extended_test` **20/20**、`wan_test` **22/22**、`cursor_test` **9/9**、`auto_driver_test` **15/15** 全部通过；
+- Android：`assembleDebug` + `assembleRelease` + `lintVitalRelease` 成功，Release APK 重签通过（v2+v3，`versionName='1.5.5' versionCode='10'`）；iOS 工程版本同步为 1.5.5（build 10，Windows 未编译）；
+- 成品：`dist/老张的屏幕拓展工具.exe`、`dist/老张的屏幕拓展工具-1.5.5-release.apk`、`dist/老张的屏幕拓展工具-1.5.5-debug.apk`、`update.json`。

@@ -1,20 +1,23 @@
 # -*- coding: utf-8 -*-
-"""针对打包后的 dist/老张的屏幕拓展工具.exe (v1.5.4) 的端到端验收：
+"""针对打包后的 dist/老张的屏幕拓展工具.exe (v1.5.5) 的端到端验收：
 自动帧率 / hello 上限联动 / UDP 发现 / mDNS 发布 / 扩展模式接口 / 固定帧率回退。
 运行: python tests/exe_110_test.py
 """
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
 import aiohttp
+from aiohttp import web
 
 ROOT = Path(__file__).resolve().parent.parent
 EXE = ROOT / "dist" / "老张的屏幕拓展工具.exe"
@@ -105,7 +108,7 @@ async def run_checks():
     async with aiohttp.ClientSession() as sess:
         async with sess.get(base + "/status") as r:
             st = await r.json()
-        check("exe /status 可访问且版本 1.5.4", st.get("version") == "1.5.4", f"version={st.get('version')} port={st.get('port')}")
+        check("exe /status 可访问且版本 1.5.5", st.get("version") == "1.5.5", f"version={st.get('version')} port={st.get('port')}")
         check("自动帧率默认开启 (fps=0)", st.get("stats", {}).get("auto_fps") is True,
               f"target={st.get('stats', {}).get('target_fps')} hz={st.get('displayHz')}")
         check("已上报屏幕刷新率", int(st.get("displayHz") or 0) >= 30, f"displayHz={st.get('displayHz')}")
@@ -113,7 +116,7 @@ async def run_checks():
 
         # UDP
         ann = udp_discover()
-        check("UDP 9472 discover → announce", bool(ann) and ann.get("port") == PORT and ann.get("ver") == "1.5.4",
+        check("UDP 9472 discover → announce", bool(ann) and ann.get("port") == PORT and ann.get("ver") == "1.5.5",
               json.dumps(ann, ensure_ascii=False) if ann else "无应答")
         if ann:
             check("announce 携带 ips / token / name", bool(ann.get("ips")) and bool(ann.get("token")) and bool(ann.get("name")),
@@ -249,11 +252,186 @@ async def run_checks():
             bad_bg = r.status
         check("POST /api/bg 非图片数据返回 400", bad_bg == 400, f"status={bad_bg}")
 
+        # 自动更新接口（默认开启）
+        upd = st.get("update") or {}
+        check("status.update 字段齐全且当前版本 1.5.5",
+              upd.get("current") == "1.5.5" and upd.get("canAutoUpdate") is True
+              and upd.get("state") in ("idle", "checking", "uptodate", "available", "error")
+              and isinstance(upd.get("auto"), bool) and isinstance(upd.get("progress"), dict),
+              f"state={upd.get('state')} auto={upd.get('auto')} current={upd.get('current')}")
+        async with sess.get(base + "/api/update") as r:
+            uget = await r.json()
+        check("GET /api/update 可访问", r.status == 200 and uget.get("current") == "1.5.5", f"status={r.status}")
+        async with sess.post(base + "/api/update", json={"auto": False}) as r:
+            uoff = await r.json()
+        check("POST /api/update 关闭自动更新", r.status == 200 and uoff.get("ok") is True and uoff.get("auto") is False,
+              f"auto={uoff.get('auto')}")
+        async with sess.post(base + "/api/update", json={}) as r:
+            ubad = r.status
+        check("POST /api/update 缺少 auto 返回 400", ubad == 400, f"status={ubad}")
+        async with sess.post(base + "/api/update", json={"auto": True}) as r:
+            uon = await r.json()
+        check("POST /api/update 重新开启自动更新", r.status == 200 and uon.get("auto") is True, f"auto={uon.get('auto')}")
+        async with sess.get(base + "/panel") as r:
+            panel_html = await r.text()
+        async with sess.get(base + "/static/panel.js") as r:
+            panel_js = await r.text()
+        check("控制台含版本更新页与脚本逻辑", 'id="view-update"' in panel_html and 'id="btn-upd-check"' in panel_html
+              and "renderUpdate" in panel_js and "/api/update/apply" in panel_js, f"html={len(panel_html)} js={len(panel_js)}")
+
         # 面板/页面仍可访问
         for path in ("/", "/panel", "/qr.png", "/bg", "/static/bg.js"):
             async with sess.get(base + path) as r:
                 await r.read()
                 check(f"GET {path} 200", r.status == 200, f"status={r.status}")
+
+
+class ManifestServer:
+    """本地 mock 更新清单服务（后台线程跑 aiohttp）。"""
+
+    def __init__(self, port: int):
+        self.port = port
+        self.manifest: dict = {}
+        self.loop = None
+        self.runner = None
+        self.ready = threading.Event()
+
+    def start(self):
+        def run():
+            self.loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(self.loop)
+            app = web.Application()
+
+            async def get_manifest(request):
+                return web.Response(
+                    text=json.dumps(self.manifest, ensure_ascii=False),
+                    content_type="application/json", charset="utf-8")
+
+            async def not_found(request):
+                return web.Response(status=404, text="not found")
+
+            app.router.add_get("/update.json", get_manifest)
+            app.router.add_get("/missing.exe", not_found)
+
+            async def boot():
+                self.runner = web.AppRunner(app)
+                await self.runner.setup()
+                site = web.TCPSite(self.runner, "127.0.0.1", self.port)
+                await site.start()
+                self.ready.set()
+
+            self.loop.run_until_complete(boot())
+            self.loop.run_forever()
+
+        threading.Thread(target=run, daemon=True, name="mock-manifest").start()
+        self.ready.wait(5)
+
+    def stop(self):
+        if self.loop is not None:
+            if self.runner is not None:
+                fut = asyncio.run_coroutine_threadsafe(self.runner.cleanup(), self.loop)
+                try:
+                    fut.result(timeout=3)
+                except Exception:
+                    pass
+            self.loop.call_soon_threadsafe(self.loop.stop)
+
+
+def run_update_phase():
+    """第二阶段：--no-update 启动 exe + 本地清单 mock，验证老版本检测与自动更新失败降级（不会替换真实 exe）。"""
+    print("\n---- 自动更新链路（本地清单 mock，--no-update 启动） ----", flush=True)
+    port, mport, token = 9493, 9494, "UPD01"
+    ms = ManifestServer(mport)
+    ms.manifest = {"version": "1.5.5", "notes": "初始", "exe": {
+        "url": f"http://127.0.0.1:{mport}/missing.exe", "sha256": "00" * 32, "size": 10}}
+    ms.start()
+    exe_path = EXE
+    exe_sha_before = hashlib.sha256(exe_path.read_bytes()).hexdigest()
+    log_path = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "SecondScreen" / "app.log"
+    log_size = log_path.stat().st_size if log_path.exists() else 0
+    env = dict(os.environ)
+    env["SS_UPDATE_URL"] = f"http://127.0.0.1:{mport}/update.json"
+    base = f"http://127.0.0.1:{port}"
+    proc = subprocess.Popen([str(EXE), "--port", str(port), "--token", token, "--no-usb", "--no-update"], env=env)
+    try:
+        if not wait_port(port, 30):
+            check("更新验收 exe 启动就绪", False, "30s 未就绪")
+            return
+        time.sleep(0.6)
+
+        async def flow():
+            async with aiohttp.ClientSession() as sess:
+                async with sess.get(base + "/api/update") as r:
+                    u = await r.json()
+                check("--no-update 启动：auto=False 且状态 idle",
+                      r.status == 200 and u.get("auto") is False and u.get("state") == "idle",
+                      f"auto={u.get('auto')} state={u.get('state')}")
+
+                # 清单 1.5.5 == 当前版本 → 已是最新
+                async with sess.post(base + "/api/update/check") as r:
+                    c1 = await r.json()
+                check("检查更新：同版本 → uptodate", r.status == 200 and c1.get("ok") is True
+                      and c1.get("state") == "uptodate" and c1.get("available") is False and c1.get("latest") == "1.5.5",
+                      f"state={c1.get('state')} latest={c1.get('latest')}")
+                async with sess.post(base + "/api/update/apply") as r:
+                    a1 = await r.json()
+                check("已是最新时立即更新 → 400 且提示无需更新",
+                      r.status == 400 and a1.get("ok") is False and "无需更新" in (a1.get("error") or ""),
+                      f"status={r.status} error={a1.get('error')}")
+
+                # 清单 1.5.6 > 当前版本 → 发现新版
+                ms.manifest = {"version": "1.5.6", "notes": "自动更新验收测试", "published": "2026-12-22",
+                               "exe": {"url": f"http://127.0.0.1:{mport}/missing.exe", "sha256": "00" * 32, "size": 123},
+                               "apk": {"url": f"http://127.0.0.1:{mport}/a.apk", "sha256": "11" * 32, "size": 1}}
+                async with sess.post(base + "/api/update/check") as r:
+                    c2 = await r.json()
+                check("检查更新：1.5.6 > 1.5.5 → available",
+                      r.status == 200 and c2.get("ok") is True and c2.get("state") == "available"
+                      and c2.get("available") is True and c2.get("latest") == "1.5.6" and c2.get("notes") == "自动更新验收测试"
+                      and c2.get("exeUrl") == f"http://127.0.0.1:{mport}/missing.exe" and c2.get("size") == 123,
+                      f"state={c2.get('state')} latest={c2.get('latest')} msg={c2.get('message')}")
+                async with sess.get(base + "/status") as r:
+                    st = await r.json()
+                su = st.get("update") or {}
+                check("/status.update 暴露新版本提示", su.get("available") is True and su.get("latest") == "1.5.6"
+                      and "新版本" in (su.get("message") or ""), str(su.get("message")))
+
+                # 立即更新：下载地址 404 → 后台线程失败进入 error，不替换 exe
+                async with sess.post(base + "/api/update/apply") as r:
+                    a2 = await r.json()
+                check("立即更新已开始下载", r.status == 200 and a2.get("ok") is True
+                      and a2.get("state") in ("downloading", "applying", "restarting", "error"),
+                      f"status={r.status} state={a2.get('state')}")
+                t0 = time.time()
+                last = {}
+                while time.time() - t0 < 12:
+                    async with sess.get(base + "/api/update") as r:
+                        last = await r.json()
+                    if last.get("state") == "error":
+                        break
+                    await asyncio.sleep(0.15)
+                check("下载失败 → 状态 error 且保留失败原因", last.get("state") == "error"
+                      and "404" in (last.get("error") or ""), f"state={last.get('state')} error={last.get('error')}")
+
+        asyncio.run(flow())
+    finally:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        time.sleep(1.0)
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            pass
+        ms.stop()
+
+    exe_sha_after = hashlib.sha256(EXE.read_bytes()).hexdigest()
+    check("更新失败后原 exe 未被改动", exe_sha_before == exe_sha_after, f"{exe_sha_before[:12]} → {exe_sha_after[:12]}")
+    upd_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "SecondScreen" / "update"
+    leftover = [p.name for p in upd_dir.glob("app-1.5.6.exe*")] if upd_dir.is_dir() else []
+    check("更新失败后无残留新版文件", not leftover, str(leftover))
+    if log_path.exists():
+        data = log_path.read_bytes()[log_size:].decode("utf-8", "replace")
+        check("日志包含自动更新记录", "[更新] 发现新版本 v1.5.6" in data and "自动更新失败" in data,
+              " | ".join(ln for ln in data.splitlines() if "[更新]" in ln)[:300])
 
 
 def main():
@@ -291,8 +469,10 @@ def main():
         for key in ("自动帧率", "局域网自动发现", "mDNS 已发布", "权限：管理员", "虚拟显示器驱动"):
             check(f"日志包含: {key}", any(key in ln for ln in tail))
 
+    run_update_phase()
+
     passed = sum(1 for _, ok in results if ok)
-    print(f"\n===== exe 1.5.4 验收: {passed}/{len(results)} 通过 =====")
+    print(f"\n===== exe 1.5.5 验收: {passed}/{len(results)} 通过 =====")
     if passed != len(results):
         sys.exit(2)
 
